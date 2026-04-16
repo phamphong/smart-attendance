@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Smart Attendance",
+    "slug": "smart-attendance",
+    "version": "1.0.0",
+    "scheme": "smart-attendance",
+    "platforms": ["ios", "android"],
+    "ios": { "bundleIdentifier": "com.smartattendance.app" },
+    "android": { "package": "com.smartattendance.app" },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}
