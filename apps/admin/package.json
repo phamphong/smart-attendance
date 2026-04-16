@@ -3,10 +3,29 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
-    "dev": "echo 'Admin app - setup in Plan 6'",
-    "build": "echo 'Admin app - setup in Plan 6'"
+    "dev": "rsbuild dev",
+    "build": "rsbuild build",
+    "preview": "rsbuild preview"
   },
   "dependencies": {
-    "@smart-attendance/shared": "workspace:*"
+    "@smart-attendance/shared": "workspace:*",
+    "@tanstack/react-query": "^5",
+    "@tanstack/react-router": "^1",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "^0.400",
+    "class-variance-authority": "^0.7",
+    "clsx": "^2",
+    "tailwind-merge": "^2"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "^1",
+    "@rsbuild/plugin-react": "^1",
+    "tailwindcss": "^3",
+    "autoprefixer": "^10",
+    "postcss": "^8",
+    "typescript": "^5.7",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
   }
 }
