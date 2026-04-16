@@ -8,3 +8,4 @@ export * from './schemas/attendance.schema';
 export * from './schemas/user.schema';
 export * from './schemas/leave.schema';
 export * from './schemas/notification.schema';
+export * from './schemas/report.schema';
