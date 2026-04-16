@@ -7,9 +7,10 @@ import { BranchesModule } from './branches/branches.module';
 import { SpecialDaysModule } from './special-days/special-days.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { UsersModule } from './users/users.module';
+import { LeaveModule } from './leave/leave.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule],
+  imports: [DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule, LeaveModule],
   controllers: [AppController],
 })
 export class AppModule {}

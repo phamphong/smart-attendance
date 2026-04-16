@@ -6,3 +6,4 @@ export * from './schemas/branch.schema';
 export * from './schemas/special-day.schema';
 export * from './schemas/attendance.schema';
 export * from './schemas/user.schema';
+export * from './schemas/leave.schema';
