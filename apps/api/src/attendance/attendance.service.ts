@@ -5,11 +5,11 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, gte, lt, isNull } from 'drizzle-orm';
-import { attendanceRecords } from '@smart-attendance/db';
+import { and, eq, gte, lt, lte, isNull, desc } from 'drizzle-orm';
+import { attendanceRecords, user, leaveRequests, specialDays } from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
 import type { DaySchedule } from '@smart-attendance/db';
-import { AttendanceStatus, CheckMethod } from '@smart-attendance/shared';
+import { AttendanceStatus, CheckMethod, LeaveStatus, SpecialDayType } from '@smart-attendance/shared';
 import type {
   CheckInInput,
   CheckOutInput,
@@ -223,6 +223,199 @@ export class AttendanceService {
       .returning();
 
     return inserted[0];
+  }
+
+  // ─── Attendance History ───────────────────────────────────────────────────────
+
+  async getByUser(
+    userId: string,
+    options: { startDate?: string; endDate?: string; cursor?: string; limit?: number },
+  ) {
+    const limit = options.limit ?? 20;
+    const fetchLimit = limit + 1;
+
+    const conditions: ReturnType<typeof eq>[] = [eq(attendanceRecords.userId, userId)];
+
+    if (options.startDate) {
+      conditions.push(gte(attendanceRecords.checkInAt, new Date(options.startDate)));
+    }
+    if (options.endDate) {
+      const end = new Date(options.endDate);
+      end.setHours(23, 59, 59, 999);
+      conditions.push(lte(attendanceRecords.checkInAt, end));
+    }
+    if (options.cursor) {
+      conditions.push(lt(attendanceRecords.checkInAt, new Date(options.cursor)));
+    }
+
+    const rows = await this.db
+      .select()
+      .from(attendanceRecords)
+      .where(and(...conditions))
+      .orderBy(desc(attendanceRecords.checkInAt))
+      .limit(fetchLimit);
+
+    const hasMore = rows.length > limit;
+    const records = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? records[records.length - 1].checkInAt.toISOString() : null;
+
+    return { records, meta: { cursor: nextCursor, hasMore } };
+  }
+
+  async getByBranch(
+    branchId: string,
+    options: { startDate?: string; endDate?: string; cursor?: string; limit?: number },
+  ) {
+    const limit = options.limit ?? 20;
+    const fetchLimit = limit + 1;
+
+    const conditions: ReturnType<typeof eq>[] = [eq(attendanceRecords.branchId, branchId)];
+
+    if (options.startDate) {
+      conditions.push(gte(attendanceRecords.checkInAt, new Date(options.startDate)));
+    }
+    if (options.endDate) {
+      const end = new Date(options.endDate);
+      end.setHours(23, 59, 59, 999);
+      conditions.push(lte(attendanceRecords.checkInAt, end));
+    }
+    if (options.cursor) {
+      conditions.push(lt(attendanceRecords.checkInAt, new Date(options.cursor)));
+    }
+
+    const rows = await this.db
+      .select()
+      .from(attendanceRecords)
+      .where(and(...conditions))
+      .orderBy(desc(attendanceRecords.checkInAt))
+      .limit(fetchLimit);
+
+    const hasMore = rows.length > limit;
+    const records = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? records[records.length - 1].checkInAt.toISOString() : null;
+
+    return { records, meta: { cursor: nextCursor, hasMore } };
+  }
+
+  // ─── Absent Marking ───────────────────────────────────────────────────────────
+
+  async markAbsentForDate(date: string) {
+    // 1. Get all active users (status = 'active') — use a high limit for batch job
+    const activeUsers = await this.db
+      .select()
+      .from(user)
+      .where(and(eq(user.status, 'active')))
+      .limit(10000);
+
+    const usersWithBranch = activeUsers.filter((u) => u.branchId);
+
+    const results = { marked: 0, skipped: 0 };
+
+    for (const u of usersWithBranch) {
+      const branchId = u.branchId!;
+
+      // a. Get branch work schedule for that day
+      let branch: Awaited<ReturnType<typeof this.branchesService.findById>> | null = null;
+      try {
+        branch = await this.branchesService.findById(branchId);
+      } catch {
+        results.skipped++;
+        continue;
+      }
+
+      const dayOfWeek = new Date(date)
+        .toLocaleDateString('en-US', { weekday: 'long' })
+        .toLowerCase();
+      const daySchedule = branch.workSchedule[dayOfWeek] ?? null;
+
+      // b. If schedule is null (day off) → skip
+      if (!daySchedule) {
+        results.skipped++;
+        continue;
+      }
+
+      // c. Check if user already has an attendance record for that date
+      const dateStart = new Date(`${date}T00:00:00`);
+      const dateEnd = new Date(`${date}T23:59:59.999`);
+
+      const existingRecord = await this.db
+        .select()
+        .from(attendanceRecords)
+        .where(
+          and(
+            eq(attendanceRecords.userId, u.id),
+            gte(attendanceRecords.checkInAt, dateStart),
+            lte(attendanceRecords.checkInAt, dateEnd),
+          ),
+        )
+        .limit(1);
+
+      if (existingRecord.length > 0) {
+        results.skipped++;
+        continue;
+      }
+
+      // d. Check if user has approved leave for that date
+      const approvedLeave = await this.db
+        .select()
+        .from(leaveRequests)
+        .where(
+          and(
+            eq(leaveRequests.userId, u.id),
+            eq(leaveRequests.status, LeaveStatus.APPROVED),
+            lte(leaveRequests.startDate, date),
+            gte(leaveRequests.endDate, date),
+          ),
+        )
+        .limit(1);
+
+      if (approvedLeave.length > 0) {
+        results.skipped++;
+        continue;
+      }
+
+      // e. Check if there's a special day (holiday/branch_off) affecting this user
+      const specialDay = await this.db
+        .select()
+        .from(specialDays)
+        .where(
+          and(
+            eq(specialDays.date, date),
+          ),
+        )
+        .limit(20);
+
+      const hasSpecialDay = specialDay.some((sd) => {
+        if (sd.type === SpecialDayType.HOLIDAY) return true;
+        if (sd.type === SpecialDayType.BRANCH_OFF && sd.branchId === branchId) return true;
+        return false;
+      });
+
+      if (hasSpecialDay) {
+        results.skipped++;
+        continue;
+      }
+
+      // f. Insert absent record
+      const checkInAt = this.parseTimeToDate(daySchedule.check_in, new Date(date));
+      const id = crypto.randomUUID();
+      const now = new Date();
+
+      await this.db.insert(attendanceRecords).values({
+        id,
+        userId: u.id,
+        branchId,
+        checkInAt,
+        checkInMethod: CheckMethod.WIFI,
+        status: AttendanceStatus.ABSENT,
+        isManual: false,
+        createdAt: now,
+      });
+
+      results.marked++;
+    }
+
+    return results;
   }
 
   // ─── Today's Record ──────────────────────────────────────────────────────────

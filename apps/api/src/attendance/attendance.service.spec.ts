@@ -26,6 +26,35 @@ vi.mock('@smart-attendance/db', () => ({
     longitude: 'longitude',
     createdAt: 'createdAt',
   },
+  user: {
+    id: 'id',
+    name: 'name',
+    email: 'email',
+    role: 'role',
+    branchId: 'branchId',
+    status: 'status',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt',
+  },
+  leaveRequests: {
+    id: 'id',
+    userId: 'userId',
+    type: 'type',
+    startDate: 'startDate',
+    endDate: 'endDate',
+    status: 'status',
+    createdAt: 'createdAt',
+    updatedAt: 'updatedAt',
+  },
+  specialDays: {
+    id: 'id',
+    type: 'type',
+    scope: 'scope',
+    branchId: 'branchId',
+    date: 'date',
+    title: 'title',
+    createdAt: 'createdAt',
+  },
 }));
 
 // Mock drizzle-orm operators
@@ -33,8 +62,12 @@ vi.mock('drizzle-orm', () => ({
   eq: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'eq' })),
   and: vi.fn((...conditions: unknown[]) => ({ conditions, type: 'and' })),
   gte: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'gte' })),
+  gt: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'gt' })),
   lt: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'lt' })),
+  lte: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'lte' })),
   isNull: vi.fn((field: unknown) => ({ field, type: 'isNull' })),
+  desc: vi.fn((field: unknown) => ({ field, type: 'desc' })),
+  or: vi.fn((...conditions: unknown[]) => ({ conditions, type: 'or' })),
 }));
 
 import { AttendanceService } from './attendance.service';
@@ -133,13 +166,39 @@ function buildDbMock(options: {
   existingRecords?: ReturnType<typeof makeAttendanceRecord>[];
   insertReturns?: ReturnType<typeof makeAttendanceRecord>;
   updateReturns?: ReturnType<typeof makeAttendanceRecord>;
+  selectResolvers?: ((table: unknown) => unknown[] | null)[];
 } = {}) {
   const { existingRecords = [], insertReturns, updateReturns } = options;
 
-  const limitFn = vi.fn().mockResolvedValue(existingRecords);
-  const whereFn = vi.fn().mockReturnValue({ limit: limitFn });
-  const fromFn = vi.fn().mockReturnValue({ where: whereFn });
-  const selectFn = vi.fn().mockReturnValue({ from: fromFn });
+  // Support for chained select calls with per-call resolvers
+  let selectCallCount = 0;
+  const resolvers = options.selectResolvers ?? [];
+
+  const buildSelectChain = (defaultRecords: unknown[]) => {
+    const orderByFn = vi.fn();
+    const limitFn = vi.fn();
+    const whereFn = vi.fn();
+    const fromFn = vi.fn();
+
+    // Wire up the chain: from → where → orderBy → limit
+    limitFn.mockImplementation(() => {
+      const idx = selectCallCount - 1;
+      if (resolvers[idx] !== undefined) {
+        return Promise.resolve(resolvers[idx](null) ?? []);
+      }
+      return Promise.resolve(defaultRecords);
+    });
+    orderByFn.mockReturnValue({ limit: limitFn, where: whereFn });
+    whereFn.mockReturnValue({ limit: limitFn, orderBy: orderByFn });
+    fromFn.mockReturnValue({ where: whereFn, orderBy: orderByFn, limit: limitFn });
+
+    return { from: fromFn };
+  };
+
+  const selectFn = vi.fn().mockImplementation(() => {
+    selectCallCount++;
+    return buildSelectChain(existingRecords);
+  });
 
   const insertReturningFn = vi.fn().mockResolvedValue(insertReturns ? [insertReturns] : []);
   const insertValuesFn = vi.fn().mockReturnValue({ returning: insertReturningFn });
@@ -150,10 +209,14 @@ function buildDbMock(options: {
   const updateSetFn = vi.fn().mockReturnValue({ where: updateWhereFn });
   const updateFn = vi.fn().mockReturnValue({ set: updateSetFn });
 
+  const deleteFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+
   return {
     select: selectFn,
     insert: insertFn,
     update: updateFn,
+    delete: deleteFn,
+    _selectCallCount: () => selectCallCount,
   };
 }
 
@@ -397,6 +460,342 @@ describe('AttendanceService', () => {
       expect(insertValues.values).toHaveBeenCalledWith(
         expect.objectContaining({ isManual: true }),
       );
+    });
+  });
+
+  // ─── getByUser ───────────────────────────────────────────────────────────────
+
+  describe('getByUser', () => {
+    it('should return paginated records for a user', async () => {
+      const records = [
+        makeAttendanceRecord({ id: 'att-1', userId: 'user-1' }),
+        makeAttendanceRecord({ id: 'att-2', userId: 'user-1' }),
+      ];
+
+      const db = buildDbMock({ existingRecords: records });
+      const { service } = buildService({ db });
+
+      const result = await service.getByUser('user-1', { limit: 20 });
+
+      expect(result.records).toHaveLength(2);
+      expect(result.meta.hasMore).toBe(false);
+      expect(result.meta.cursor).toBeNull();
+    });
+
+    it('should indicate hasMore when records exceed limit', async () => {
+      // Return limit+1 records to simulate more pages
+      const records = Array.from({ length: 3 }, (_, i) =>
+        makeAttendanceRecord({ id: `att-${i}`, userId: 'user-1' }),
+      );
+
+      const db = buildDbMock({ existingRecords: records });
+      const { service } = buildService({ db });
+
+      const result = await service.getByUser('user-1', { limit: 2 });
+
+      expect(result.records).toHaveLength(2);
+      expect(result.meta.hasMore).toBe(true);
+      expect(result.meta.cursor).not.toBeNull();
+    });
+
+    it('should return empty list when user has no records', async () => {
+      const db = buildDbMock({ existingRecords: [] });
+      const { service } = buildService({ db });
+
+      const result = await service.getByUser('user-2', { limit: 20 });
+
+      expect(result.records).toHaveLength(0);
+      expect(result.meta.hasMore).toBe(false);
+    });
+
+    it('should accept cursor and date filters', async () => {
+      const records = [makeAttendanceRecord({ id: 'att-1', userId: 'user-1' })];
+      const db = buildDbMock({ existingRecords: records });
+      const { service } = buildService({ db });
+
+      const result = await service.getByUser('user-1', {
+        startDate: '2026-04-01',
+        endDate: '2026-04-30',
+        cursor: new Date('2026-04-15T12:00:00').toISOString(),
+        limit: 10,
+      });
+
+      expect(result.records).toBeDefined();
+      expect(db.select).toHaveBeenCalled();
+    });
+  });
+
+  // ─── getByBranch ─────────────────────────────────────────────────────────────
+
+  describe('getByBranch', () => {
+    it('should return paginated records for a branch', async () => {
+      const records = [
+        makeAttendanceRecord({ id: 'att-1', branchId: 'branch-1' }),
+        makeAttendanceRecord({ id: 'att-2', branchId: 'branch-1' }),
+      ];
+
+      const db = buildDbMock({ existingRecords: records });
+      const { service } = buildService({ db });
+
+      const result = await service.getByBranch('branch-1', { limit: 20 });
+
+      expect(result.records).toHaveLength(2);
+      expect(result.meta.hasMore).toBe(false);
+    });
+
+    it('should indicate hasMore when records exceed limit', async () => {
+      const records = Array.from({ length: 5 }, (_, i) =>
+        makeAttendanceRecord({ id: `att-${i}`, branchId: 'branch-1' }),
+      );
+
+      const db = buildDbMock({ existingRecords: records });
+      const { service } = buildService({ db });
+
+      const result = await service.getByBranch('branch-1', { limit: 3 });
+
+      expect(result.records).toHaveLength(3);
+      expect(result.meta.hasMore).toBe(true);
+      expect(result.meta.cursor).not.toBeNull();
+    });
+
+    it('should return empty list when branch has no records', async () => {
+      const db = buildDbMock({ existingRecords: [] });
+      const { service } = buildService({ db });
+
+      const result = await service.getByBranch('branch-empty', { limit: 20 });
+
+      expect(result.records).toHaveLength(0);
+      expect(result.meta.hasMore).toBe(false);
+    });
+  });
+
+  // ─── markAbsentForDate ───────────────────────────────────────────────────────
+
+  describe('markAbsentForDate', () => {
+    const testDate = '2026-04-14'; // Monday
+
+    function buildAbsentDbMock(options: {
+      activeUsers?: { id: string; branchId: string | null; status: string }[];
+      existingAttendance?: ReturnType<typeof makeAttendanceRecord>[];
+      approvedLeaves?: { id: string }[];
+      specialDaysList?: { id: string; type: string; branchId: string | null }[];
+    } = {}) {
+      const {
+        activeUsers = [],
+        existingAttendance = [],
+        approvedLeaves = [],
+        specialDaysList = [],
+      } = options;
+
+      let callCount = 0;
+
+      // For each user, the service queries: attendance, leave, specialDays
+      // First call is "get all active users"
+      const selectFn = vi.fn().mockImplementation(() => {
+        callCount++;
+        const currentCall = callCount;
+
+        const limitFn = vi.fn();
+        const orderByFn = vi.fn();
+        const whereFn = vi.fn();
+        const fromFn = vi.fn();
+
+        // Determine what to return based on call order
+        // Call 1: active users
+        // Then for each user: call N+0=attendance, call N+1=leave, call N+2=specialDays
+        if (currentCall === 1) {
+          limitFn.mockResolvedValue(activeUsers);
+          whereFn.mockReturnValue({ limit: limitFn });
+          fromFn.mockReturnValue({ where: whereFn, limit: limitFn });
+          orderByFn.mockReturnValue({ limit: limitFn });
+        } else {
+          // Figure out which check this is for the current user
+          const userCallIndex = currentCall - 2; // 0-indexed after initial users call
+          const checkType = userCallIndex % 3; // 0=attendance, 1=leave, 2=specialDays
+
+          let returnData: unknown[];
+          if (checkType === 0) returnData = existingAttendance;
+          else if (checkType === 1) returnData = approvedLeaves;
+          else returnData = specialDaysList;
+
+          limitFn.mockResolvedValue(returnData);
+          orderByFn.mockReturnValue({ limit: limitFn });
+          whereFn.mockReturnValue({ limit: limitFn, orderBy: orderByFn });
+          fromFn.mockReturnValue({ where: whereFn, orderBy: orderByFn, limit: limitFn });
+        }
+
+        return { from: fromFn };
+      });
+
+      const insertReturningFn = vi.fn().mockResolvedValue([]);
+      const insertValuesFn = vi.fn().mockReturnValue({ returning: insertReturningFn });
+      const insertFn = vi.fn().mockReturnValue({ values: insertValuesFn });
+
+      return {
+        select: selectFn,
+        insert: insertFn,
+        update: vi.fn(),
+        delete: vi.fn(),
+      };
+    }
+
+    it('should mark absent for users with no record and no leave on a workday', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: 'branch-1', status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const db = buildAbsentDbMock({
+        activeUsers,
+        existingAttendance: [],  // no existing record
+        approvedLeaves: [],       // no leave
+        specialDaysList: [],      // no holiday
+      });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(1);
+      expect(result.skipped).toBe(0);
+      expect(db.insert).toHaveBeenCalledTimes(1);
+    });
+
+    it('should skip users who already have an attendance record', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: 'branch-1', status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const existingAttendance = [makeAttendanceRecord({ userId: 'user-1' })];
+
+      const db = buildAbsentDbMock({
+        activeUsers,
+        existingAttendance,
+        approvedLeaves: [],
+        specialDaysList: [],
+      });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(0);
+      expect(result.skipped).toBe(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('should skip users who have approved leave', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: 'branch-1', status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const approvedLeaves = [{ id: 'leave-1', userId: 'user-1', status: 'approved', startDate: testDate, endDate: testDate }];
+
+      const db = buildAbsentDbMock({
+        activeUsers,
+        existingAttendance: [],
+        approvedLeaves,
+        specialDaysList: [],
+      });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(0);
+      expect(result.skipped).toBe(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('should skip users on a public holiday', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: 'branch-1', status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const specialDaysList = [{ id: 'sd-1', type: 'holiday', branchId: null, scope: 'system', date: testDate, title: 'National Holiday', createdAt: new Date() }];
+
+      const db = buildAbsentDbMock({
+        activeUsers,
+        existingAttendance: [],
+        approvedLeaves: [],
+        specialDaysList,
+      });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(0);
+      expect(result.skipped).toBe(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('should skip users on branch_off for their branch', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: 'branch-1', status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const specialDaysList = [{ id: 'sd-1', type: 'branch_off', branchId: 'branch-1', scope: 'branch', date: testDate, title: 'Branch Day Off', createdAt: new Date() }];
+
+      const db = buildAbsentDbMock({
+        activeUsers,
+        existingAttendance: [],
+        approvedLeaves: [],
+        specialDaysList,
+      });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(0);
+      expect(result.skipped).toBe(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('should skip users with no branchId', async () => {
+      const activeUsers = [
+        { id: 'user-1', branchId: null, status: 'active', name: 'Alice', email: 'alice@test.com', role: 'employee', createdAt: new Date(), updatedAt: new Date(), emailVerified: false, image: null, employeeCode: null },
+      ];
+
+      const db = buildAbsentDbMock({ activeUsers });
+
+      const branchesService = {
+        findById: vi.fn().mockResolvedValue(makeBranch()),
+        getWifiConfigs: vi.fn().mockResolvedValue([]),
+      };
+      const devicesService = { getActiveDevice: vi.fn() };
+      const service = new AttendanceService(db as never, branchesService as never, devicesService as never);
+
+      const result = await service.markAbsentForDate(testDate);
+
+      expect(result.marked).toBe(0);
+      expect(result.skipped).toBe(0); // filtered before loop, not counted as skipped
+      expect(db.insert).not.toHaveBeenCalled();
     });
   });
 });
