@@ -1,0 +1,12 @@
+{
+  "name": "@smart-attendance/admin",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Admin app - setup in Plan 6'",
+    "build": "echo 'Admin app - setup in Plan 6'"
+  },
+  "dependencies": {
+    "@smart-attendance/shared": "workspace:*"
+  }
+}

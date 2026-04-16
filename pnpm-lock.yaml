@@ -12,6 +12,12 @@ importers:
         specifier: ^2
         version: 2.9.6
 
+  apps/admin:
+    dependencies:
+      '@smart-attendance/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+
   apps/api:
     dependencies:
       '@nestjs/common':
@@ -57,6 +63,12 @@ importers:
       vitest:
         specifier: ^3
         version: 3.2.4(@types/node@25.6.0)(terser@5.46.1)(tsx@4.21.0)
+
+  apps/mobile:
+    dependencies:
+      '@smart-attendance/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
 
   packages/db:
     dependencies:

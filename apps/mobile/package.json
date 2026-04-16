@@ -1,0 +1,12 @@
+{
+  "name": "@smart-attendance/mobile",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Mobile app - setup in Plan 7'",
+    "build": "echo 'Mobile app - setup in Plan 7'"
+  },
+  "dependencies": {
+    "@smart-attendance/shared": "workspace:*"
+  }
+}
