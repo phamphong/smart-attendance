@@ -134,6 +134,14 @@ smart-attendance/
 - breakpoint (enum: lg/md/sm)
 - created_at, updated_at
 
+**`notification_preferences`**
+- id, user_id (FK → user)
+- notification_type (enum: checkin_reminder/checkout_reminder/late_alert/leave_status/overtime/streak_milestone/report)
+- push_enabled (boolean, default true)
+- in_app_enabled (boolean, default true)
+- email_enabled (boolean, default false)
+- created_at, updated_at
+
 **`leaderboard_cache`**
 - id, branch_id (FK, nullable — null cho system-wide)
 - period (varchar — VD: "2026-W16", "2026-04")
@@ -227,10 +235,13 @@ smart-attendance/
 
 | Điều kiện | Status |
 |-----------|--------|
-| check_in_at ≤ giờ quy định | `on_time` |
+| check_in_at ≤ giờ quy định AND check_out_at ≥ giờ quy định | `on_time` |
 | check_in_at > giờ quy định | `late` |
-| check_out_at < giờ quy định | `early_leave` |
+| check_in_at ≤ giờ quy định AND check_out_at < giờ quy định | `early_leave` |
+| check_in_at > giờ quy định AND check_out_at < giờ quy định | `late` (ưu tiên late) |
 | Không check-in cả ngày | `absent` |
+
+Status được tính lại khi check-out. Trước khi check-out, status tạm = `on_time` hoặc `late` dựa trên check-in.
 
 ## 8. Work Schedule & Special Days
 
