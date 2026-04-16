@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,167 +12,518 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { getDeviceFingerprint } from '@/lib/device';
+import { useLocationCheck } from '@/hooks/useLocationCheck';
 
-interface AttendanceStatus {
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type AttendanceStatusType = 'on_time' | 'late' | 'not_checked_in';
+
+interface TodayAttendance {
   checkedIn: boolean;
   checkInTime: string | null;
   checkOutTime: string | null;
+  totalMinutes: number | null;
+  status: AttendanceStatusType;
+  branchId?: string;
+  scheduledStart?: string; // e.g. "09:00"
+  scheduledEnd?: string;   // e.g. "18:00"
 }
+
+interface CheckInPayload {
+  branchId?: string;
+  method: 'wifi' | 'gps';
+  deviceFingerprint: string;
+  wifiSsid?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function getGreeting(name: string): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return `Good morning, ${name}`;
+  if (hour < 17) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
+}
+
+function formatTime(iso: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDuration(minutes: number | null): string {
+  if (minutes === null) return '—';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h}h ${m}m`;
+}
+
+function statusLabel(status: AttendanceStatusType): string {
+  switch (status) {
+    case 'on_time': return 'On Time';
+    case 'late':    return 'Late';
+    default:        return 'Not Checked In';
+  }
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export default function HomeScreen() {
   const { user } = useAuth();
-  const [actionLoading, setActionLoading] = useState(false);
+  const { checkWifi, checkGps } = useLocationCheck();
+  const queryClient = useQueryClient();
 
-  const { data: status, refetch, isLoading } = useQuery<AttendanceStatus>({
-    queryKey: ['attendance-status'],
-    queryFn: () => api.get<AttendanceStatus>('/api/attendance/status'),
+  const [locationInfo, setLocationInfo] = useState<{
+    ssid: string | null;
+    latitude: number | null;
+    longitude: number | null;
+    isMock: boolean;
+    method: 'wifi' | 'gps' | null;
+    autoAvailable: boolean;
+  }>({
+    ssid: null,
+    latitude: null,
+    longitude: null,
+    isMock: false,
+    method: null,
+    autoAvailable: false,
   });
 
-  async function handleCheckIn() {
-    setActionLoading(true);
-    try {
-      await api.post('/api/attendance/check-in', {});
-      await refetch();
+  // ── Fetch today's attendance ──────────────────────────────────────────────
+  const {
+    data: today,
+    isLoading,
+    refetch,
+  } = useQuery<TodayAttendance>({
+    queryKey: ['attendance-today'],
+    queryFn: () => api.get<TodayAttendance>('/api/attendance/today'),
+  });
+
+  // ── Location check on mount (only if not yet checked in) ─────────────────
+  useEffect(() => {
+    if (today?.checkedIn) return;
+    (async () => {
+      try {
+        // Prefer WiFi check first
+        const wifi = await checkWifi();
+        if (wifi.ssid) {
+          setLocationInfo(prev => ({
+            ...prev,
+            ssid: wifi.ssid,
+            method: 'wifi',
+            autoAvailable: true,
+          }));
+          return;
+        }
+        // Fall back to GPS
+        const gps = await checkGps();
+        if (gps) {
+          setLocationInfo(prev => ({
+            ...prev,
+            latitude: gps.latitude,
+            longitude: gps.longitude,
+            isMock: gps.isMock ?? false,
+            method: 'gps',
+            autoAvailable: true,
+          }));
+        }
+      } catch {
+        // silently swallow — location is optional
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [today?.checkedIn]);
+
+  // ── Check-in mutation ─────────────────────────────────────────────────────
+  const checkInMutation = useMutation({
+    mutationFn: (payload: CheckInPayload) =>
+      api.post('/api/attendance/check-in', payload),
+    onSuccess: () => {
       Alert.alert('Success', 'Checked in successfully!');
-    } catch (err: unknown) {
+      queryClient.invalidateQueries({ queryKey: ['attendance-today'] });
+      refetch();
+    },
+    onError: (err: unknown) => {
       const msg = err instanceof Error ? err.message : 'Check-in failed';
       Alert.alert('Error', msg);
-    } finally {
-      setActionLoading(false);
+    },
+  });
+
+  // ── Check-out mutation ────────────────────────────────────────────────────
+  const checkOutMutation = useMutation({
+    mutationFn: (payload: Omit<CheckInPayload, 'branchId'>) =>
+      api.post('/api/attendance/check-out', payload),
+    onSuccess: () => {
+      Alert.alert('Success', 'Checked out successfully!');
+      queryClient.invalidateQueries({ queryKey: ['attendance-today'] });
+      refetch();
+    },
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : 'Check-out failed';
+      Alert.alert('Error', msg);
+    },
+  });
+
+  // ── Action handlers ───────────────────────────────────────────────────────
+  async function buildLocationPayload(): Promise<
+    Pick<CheckInPayload, 'method' | 'wifiSsid' | 'latitude' | 'longitude'>
+  > {
+    // Re-check live location at the moment of action
+    const wifi = await checkWifi();
+    if (wifi.ssid) {
+      return { method: 'wifi', wifiSsid: wifi.ssid };
     }
+    const gps = await checkGps();
+    if (gps) {
+      return { method: 'gps', latitude: gps.latitude, longitude: gps.longitude };
+    }
+    // No location available — default to wifi with no SSID
+    return { method: 'wifi' };
+  }
+
+  async function handleCheckIn() {
+    const locPayload = await buildLocationPayload();
+    checkInMutation.mutate({
+      branchId: today?.branchId,
+      deviceFingerprint: getDeviceFingerprint(),
+      ...locPayload,
+    });
   }
 
   async function handleCheckOut() {
-    setActionLoading(true);
-    try {
-      await api.post('/api/attendance/check-out', {});
-      await refetch();
-      Alert.alert('Success', 'Checked out successfully!');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Check-out failed';
-      Alert.alert('Error', msg);
-    } finally {
-      setActionLoading(false);
-    }
+    const locPayload = await buildLocationPayload();
+    checkOutMutation.mutate({
+      deviceFingerprint: getDeviceFingerprint(),
+      ...locPayload,
+    });
   }
 
-  const now = new Date();
-  const dateStr = now.toLocaleDateString('en-US', {
+  // ── Derived state ─────────────────────────────────────────────────────────
+  const isActionLoading = checkInMutation.isPending || checkOutMutation.isPending;
+  const checkedIn = today?.checkedIn ?? false;
+  const checkedOut = Boolean(today?.checkOutTime);
+  const notCheckedIn = !checkedIn;
+  const showCheckIn = notCheckedIn;
+  const showCheckOut = checkedIn && !checkedOut;
+
+  // ── Date string ───────────────────────────────────────────────────────────
+  const dateStr = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   });
 
+  // ── Status badge style ────────────────────────────────────────────────────
+  const badgeStyle =
+    today?.status === 'on_time'
+      ? styles.badgeOnTime
+      : today?.status === 'late'
+      ? styles.badgeLate
+      : styles.badgeNotIn;
+
+  // ─────────────────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.greeting}>Hello, {user?.name ?? 'there'} 👋</Text>
+
+        {/* ── Status Header ─────────────────────────────────────────── */}
+        <Text style={styles.greeting}>
+          {getGreeting(user?.name ?? 'there')}
+        </Text>
         <Text style={styles.date}>{dateStr}</Text>
 
+        {/* ── Today's Status Card ───────────────────────────────────── */}
         <View style={styles.card}>
           {isLoading ? (
             <ActivityIndicator color="#2563EB" />
           ) : (
             <>
-              <Text style={styles.statusLabel}>Today's Status</Text>
-              <View
-                style={[
-                  styles.statusBadge,
-                  status?.checkedIn ? styles.badgeIn : styles.badgeOut,
-                ]}
-              >
-                <Text style={styles.statusText}>
-                  {status?.checkedIn ? 'Checked In' : 'Not Checked In'}
+              <Text style={styles.cardTitle}>Today's Status</Text>
+
+              <View style={[styles.statusBadge, badgeStyle]}>
+                <Text style={styles.statusBadgeText}>
+                  {statusLabel(today?.status ?? 'not_checked_in')}
                 </Text>
               </View>
 
-              {status?.checkInTime && (
-                <Text style={styles.timeText}>
-                  In: {new Date(status.checkInTime).toLocaleTimeString()}
-                </Text>
-              )}
-              {status?.checkOutTime && (
-                <Text style={styles.timeText}>
-                  Out: {new Date(status.checkOutTime).toLocaleTimeString()}
-                </Text>
-              )}
+              <View style={styles.timeRow}>
+                <View style={styles.timeItem}>
+                  <Text style={styles.timeLabel}>Check In</Text>
+                  <Text style={styles.timeValue}>{formatTime(today?.checkInTime ?? null)}</Text>
+                </View>
+                <View style={styles.timeDivider} />
+                <View style={styles.timeItem}>
+                  <Text style={styles.timeLabel}>Check Out</Text>
+                  <Text style={styles.timeValue}>{formatTime(today?.checkOutTime ?? null)}</Text>
+                </View>
+                <View style={styles.timeDivider} />
+                <View style={styles.timeItem}>
+                  <Text style={styles.timeLabel}>Total</Text>
+                  <Text style={styles.timeValue}>{formatDuration(today?.totalMinutes ?? null)}</Text>
+                </View>
+              </View>
             </>
           )}
         </View>
 
-        <View style={styles.actions}>
-          <TouchableOpacity
-            style={[
-              styles.actionBtn,
-              styles.checkInBtn,
-              (status?.checkedIn || actionLoading) && styles.btnDisabled,
-            ]}
-            onPress={handleCheckIn}
-            disabled={status?.checkedIn || actionLoading}
-            activeOpacity={0.8}
-          >
-            {actionLoading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.actionBtnText}>Check In</Text>
-            )}
-          </TouchableOpacity>
+        {/* ── Auto Check-in Banner ──────────────────────────────────── */}
+        {notCheckedIn && locationInfo.autoAvailable && !isLoading && (
+          <View style={styles.autoBanner}>
+            <View style={styles.autoBannerTextGroup}>
+              <Text style={styles.autoBannerTitle}>Auto check-in available</Text>
+              <Text style={styles.autoBannerSub}>
+                {locationInfo.method === 'wifi'
+                  ? `WiFi: ${locationInfo.ssid}`
+                  : `GPS: ${locationInfo.latitude?.toFixed(4)}, ${locationInfo.longitude?.toFixed(4)}`}
+              </Text>
+              {locationInfo.isMock && (
+                <Text style={styles.mockWarning}>
+                  ⚠ Mock location detected
+                </Text>
+              )}
+            </View>
+            <TouchableOpacity
+              style={styles.autoBannerBtn}
+              onPress={handleCheckIn}
+              disabled={isActionLoading}
+              activeOpacity={0.8}
+            >
+              {isActionLoading ? (
+                <ActivityIndicator color="#fff" size="small" />
+              ) : (
+                <Text style={styles.autoBannerBtnText}>Confirm</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
 
+        {/* ── Manual Check-in / Check-out Button ───────────────────── */}
+        {!isLoading && (showCheckIn || showCheckOut) && (
           <TouchableOpacity
             style={[
-              styles.actionBtn,
-              styles.checkOutBtn,
-              (!status?.checkedIn || actionLoading) && styles.btnDisabled,
+              styles.mainBtn,
+              showCheckIn ? styles.mainBtnCheckIn : styles.mainBtnCheckOut,
+              isActionLoading && styles.mainBtnDisabled,
             ]}
-            onPress={handleCheckOut}
-            disabled={!status?.checkedIn || actionLoading}
-            activeOpacity={0.8}
+            onPress={showCheckIn ? handleCheckIn : handleCheckOut}
+            disabled={isActionLoading}
+            activeOpacity={0.85}
           >
-            {actionLoading ? (
-              <ActivityIndicator color="#fff" />
+            {isActionLoading ? (
+              <ActivityIndicator color="#fff" size="large" />
             ) : (
-              <Text style={styles.actionBtnText}>Check Out</Text>
+              <Text style={styles.mainBtnText}>
+                {showCheckIn ? 'Check In' : 'Check Out'}
+              </Text>
             )}
           </TouchableOpacity>
-        </View>
+        )}
+
+        {/* ── Work Schedule ─────────────────────────────────────────── */}
+        {(today?.scheduledStart || today?.scheduledEnd) && (
+          <View style={styles.scheduleCard}>
+            <Text style={styles.scheduleTitle}>Today's Schedule</Text>
+            <View style={styles.scheduleRow}>
+              {today?.scheduledStart ? (
+                <View style={styles.scheduleItem}>
+                  <Text style={styles.scheduleLabel}>Start</Text>
+                  <Text style={styles.scheduleValue}>{today.scheduledStart}</Text>
+                </View>
+              ) : null}
+              {today?.scheduledEnd ? (
+                <View style={styles.scheduleItem}>
+                  <Text style={styles.scheduleLabel}>End</Text>
+                  <Text style={styles.scheduleValue}>{today.scheduledEnd}</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        )}
+
+        {/* ── Anti-fraud location indicator ─────────────────────────── */}
+        {(locationInfo.ssid || locationInfo.latitude !== null) && (
+          <View style={styles.locationIndicator}>
+            <Text style={styles.locationIndicatorText}>
+              {locationInfo.method === 'wifi'
+                ? `WiFi: ${locationInfo.ssid}`
+                : `GPS: ${locationInfo.latitude?.toFixed(5)}, ${locationInfo.longitude?.toFixed(5)}`}
+            </Text>
+            {locationInfo.isMock && (
+              <Text style={styles.locationMockWarning}>
+                Mock location detected — check may be flagged
+              </Text>
+            )}
+          </View>
+        )}
+
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F9FAFB' },
-  container: { padding: 20 },
-  greeting: { fontSize: 22, fontWeight: '700', color: '#1E3A5F', marginBottom: 4 },
-  date: { fontSize: 14, color: '#6B7280', marginBottom: 24 },
+  safe: { flex: 1, backgroundColor: '#F3F4F6' },
+  container: { padding: 20, paddingBottom: 40 },
+
+  // Header
+  greeting: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#1E3A5F',
+    marginBottom: 4,
+  },
+  date: {
+    fontSize: 13,
+    color: '#6B7280',
+    marginBottom: 24,
+  },
+
+  // Today's card
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 24,
-    marginBottom: 24,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  cardTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#9CA3AF',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 14,
+    textAlign: 'center',
+  },
+  statusBadge: {
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 7,
+    borderRadius: 20,
+    marginBottom: 20,
+  },
+  badgeOnTime: { backgroundColor: '#DCFCE7' },
+  badgeLate:   { backgroundColor: '#FEF3C7' },
+  badgeNotIn:  { backgroundColor: '#FEE2E2' },
+  statusBadgeText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  timeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
     alignItems: 'center',
+  },
+  timeItem: { alignItems: 'center', flex: 1 },
+  timeDivider: {
+    width: 1,
+    height: 32,
+    backgroundColor: '#E5E7EB',
+  },
+  timeLabel: { fontSize: 11, color: '#9CA3AF', marginBottom: 4 },
+  timeValue: { fontSize: 15, fontWeight: '600', color: '#1F2937' },
+
+  // Auto check-in banner
+  autoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  autoBannerTextGroup: { flex: 1, marginRight: 12 },
+  autoBannerTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1D4ED8',
+    marginBottom: 2,
+  },
+  autoBannerSub: { fontSize: 12, color: '#3B82F6' },
+  mockWarning: { fontSize: 11, color: '#DC2626', marginTop: 4, fontWeight: '500' },
+  autoBannerBtn: {
+    backgroundColor: '#2563EB',
+    borderRadius: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    minWidth: 80,
+    alignItems: 'center',
+  },
+  autoBannerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+
+  // Main action button
+  mainBtn: {
+    borderRadius: 16,
+    paddingVertical: 20,
+    alignItems: 'center',
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  mainBtnCheckIn:  { backgroundColor: '#16A34A' },
+  mainBtnCheckOut: { backgroundColor: '#EA580C' },
+  mainBtnDisabled: { opacity: 0.5 },
+  mainBtnText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+
+  // Work schedule card
+  scheduleCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 2,
   },
-  statusLabel: { fontSize: 13, color: '#6B7280', marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 },
-  statusBadge: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20, marginBottom: 12 },
-  badgeIn: { backgroundColor: '#DCFCE7' },
-  badgeOut: { backgroundColor: '#FEE2E2' },
-  statusText: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  timeText: { fontSize: 13, color: '#6B7280', marginTop: 4 },
-  actions: { flexDirection: 'row', gap: 12 },
-  actionBtn: {
-    flex: 1,
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
+  scheduleTitle: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#9CA3AF',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 12,
   },
-  checkInBtn: { backgroundColor: '#16A34A' },
-  checkOutBtn: { backgroundColor: '#DC2626' },
-  btnDisabled: { opacity: 0.4 },
-  actionBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  scheduleRow: { flexDirection: 'row', gap: 24 },
+  scheduleItem: {},
+  scheduleLabel: { fontSize: 11, color: '#9CA3AF', marginBottom: 2 },
+  scheduleValue: { fontSize: 16, fontWeight: '600', color: '#1F2937' },
+
+  // Location indicator
+  locationIndicator: {
+    backgroundColor: '#F9FAFB',
+    borderRadius: 8,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  locationIndicatorText: { fontSize: 11, color: '#6B7280', textAlign: 'center' },
+  locationMockWarning: {
+    fontSize: 11,
+    color: '#DC2626',
+    textAlign: 'center',
+    marginTop: 4,
+    fontWeight: '500',
+  },
 });
