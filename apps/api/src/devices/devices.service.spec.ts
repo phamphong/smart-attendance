@@ -3,7 +3,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { DevicePlatform } from '@smart-attendance/shared';
 
 // Mock the database providers module to avoid postgres connection on import
-vi.mock('../../database/database.providers', () => ({
+vi.mock('../database/database.providers', () => ({
   DATABASE_TOKEN: 'DATABASE_CONNECTION',
 }));
 

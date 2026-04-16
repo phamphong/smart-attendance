@@ -2,7 +2,7 @@ import { Inject, Injectable, ConflictException, NotFoundException } from '@nestj
 import { eq, and } from 'drizzle-orm';
 import { devices } from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
-import { DATABASE_TOKEN } from '../../database/database.providers';
+import { DATABASE_TOKEN } from '../database/database.providers';
 import type { BindDeviceInput } from '@smart-attendance/shared';
 
 @Injectable()
