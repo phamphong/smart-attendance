@@ -1,0 +1,17 @@
+{
+  "name": "smart-attendance",
+  "private": true,
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "test": "turbo test",
+    "lint": "turbo lint",
+    "db:generate": "pnpm --filter @smart-attendance/db db:generate",
+    "db:migrate": "pnpm --filter @smart-attendance/db db:migrate",
+    "db:seed": "pnpm --filter @smart-attendance/db db:seed"
+  },
+  "devDependencies": {
+    "turbo": "^2"
+  },
+  "packageManager": "pnpm@9.15.0"
+}
