@@ -9,9 +9,10 @@ import { AttendanceModule } from './attendance/attendance.module';
 import { UsersModule } from './users/users.module';
 import { LeaveModule } from './leave/leave.module';
 import { GamificationModule } from './gamification/gamification.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule, LeaveModule, GamificationModule],
+  imports: [DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule, LeaveModule, GamificationModule, NotificationsModule],
   controllers: [AppController],
 })
 export class AppModule {}
