@@ -1,0 +1,30 @@
+{
+  "name": "@smart-attendance/api",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-fastify": "^11",
+    "@smart-attendance/db": "workspace:*",
+    "@smart-attendance/shared": "workspace:*",
+    "better-auth": "^1",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11",
+    "@nestjs/testing": "^11",
+    "typescript": "^5.7",
+    "vitest": "^3",
+    "@vitest/coverage-v8": "^3"
+  }
+}
