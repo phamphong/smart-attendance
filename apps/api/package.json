@@ -11,12 +11,14 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
+    "@nestjs/bullmq": "^11",
     "@nestjs/common": "^11",
     "@nestjs/core": "^11",
     "@nestjs/platform-fastify": "^11",
     "@smart-attendance/db": "workspace:*",
     "@smart-attendance/shared": "workspace:*",
     "better-auth": "^1",
+    "bullmq": "^5",
     "drizzle-orm": "^0.38",
     "reflect-metadata": "^0.2",
     "rxjs": "^7"
