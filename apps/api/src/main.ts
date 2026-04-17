@@ -16,7 +16,19 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
-  app.enableCors();
+  const corsOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : [
+        'http://localhost:5173', // admin (rsbuild)
+        'http://localhost:8081', // expo web
+        'http://localhost:8082', // expo web (fallback)
+        'http://localhost:19006', // expo web legacy
+      ];
+
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+  });
   app.useGlobalFilters(new GlobalExceptionFilter());
 
   const port = process.env.API_PORT
