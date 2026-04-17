@@ -16,9 +16,9 @@ import { api } from '@/lib/api';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface LeaderboardEntry {
-  rank: number;
+  position: number;
   userId: string;
-  userName: string;
+  name: string;
   onTimeStreak: number;
   fullTimeStreak: number;
   score: number;
@@ -27,18 +27,9 @@ interface LeaderboardEntry {
 interface Badge {
   id: string;
   name: string;
+  type: string;
+  threshold: number;
   earnedAt: string;
-  color?: string;
-}
-
-interface MyStreaks {
-  onTimeStreak: number;
-  fullTimeStreak: number;
-}
-
-interface BadgesResponse {
-  badges: Badge[];
-  streaks?: MyStreaks;
 }
 
 type Period = 'week' | 'month';
@@ -113,15 +104,20 @@ export default function LeaderboardScreen() {
   });
 
   const {
-    data: badgesData,
+    data: badges = [],
     isLoading: badgesLoading,
-  } = useQuery<BadgesResponse>({
+  } = useQuery<Badge[]>({
     queryKey: ['my-badges'],
-    queryFn: () => api.get<BadgesResponse>('/api/badges/me'),
+    queryFn: () => api.get<Badge[]>('/api/badges/me'),
   });
 
-  const myStreaks = badgesData?.streaks;
-  const badges = badgesData?.badges ?? [];
+  // Derive my streaks from the leaderboard entry for the current user (BE
+  // doesn't expose a dedicated `/me` streak endpoint, and leaderboard already
+  // has both onTimeStreak and fullTimeStreak per user).
+  const myEntry = leaderboard?.find((e) => e.userId === user?.id);
+  const myStreaks = myEntry
+    ? { onTimeStreak: myEntry.onTimeStreak, fullTimeStreak: myEntry.fullTimeStreak }
+    : undefined;
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -199,16 +195,16 @@ export default function LeaderboardScreen() {
                     key={entry.userId}
                     style={[
                       styles.tableRow,
-                      { backgroundColor: rankBg(entry.rank) },
+                      { backgroundColor: rankBg(entry.position) },
                       isMe && styles.tableRowMe,
                     ]}
                   >
-                    <Text style={[styles.colRank, { color: rankColor(entry.rank), fontWeight: '700' }]}>
-                      {rankLabel(entry.rank)}
+                    <Text style={[styles.colRank, { color: rankColor(entry.position), fontWeight: '700' }]}>
+                      {rankLabel(entry.position)}
                     </Text>
                     <View style={styles.colName}>
                       <Text style={[styles.nameText, isMe && styles.nameMeText]} numberOfLines={1}>
-                        {entry.userName}{isMe ? ' (You)' : ''}
+                        {entry.name}{isMe ? ' (You)' : ''}
                       </Text>
                     </View>
                     <Text style={[styles.colStreak, styles.streakNum]}>{entry.onTimeStreak}</Text>
@@ -236,7 +232,7 @@ export default function LeaderboardScreen() {
               {badges.map((badge, idx) => (
                 <View
                   key={badge.id}
-                  style={[styles.badgePill, { backgroundColor: badge.color ?? badgeColor(idx) }]}
+                  style={[styles.badgePill, { backgroundColor: badgeColor(idx) }]}
                 >
                   <Text style={styles.badgePillText}>{badge.name}</Text>
                 </View>
