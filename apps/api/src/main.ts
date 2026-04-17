@@ -16,7 +16,7 @@ async function bootstrap() {
     new FastifyAdapter(),
   );
 
-  const corsOrigins = process.env.CORS_ORIGINS
+  const explicitOrigins = process.env.CORS_ORIGINS
     ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
     : [
         'http://localhost:5173', // admin (rsbuild)
@@ -25,8 +25,25 @@ async function bootstrap() {
         'http://localhost:19006', // expo web legacy
       ];
 
+  const isDev = process.env.NODE_ENV !== 'production';
+
   app.enableCors({
-    origin: corsOrigins,
+    origin: (origin, cb) => {
+      // Allow non-browser clients (mobile, curl) — no Origin header.
+      if (!origin) return cb(null, true);
+      if (explicitOrigins.includes(origin)) return cb(null, true);
+      // In dev, accept any LAN IP (e.g. http://192.168.x.x:PORT) so Expo Go
+      // on a physical device can reach the API over WiFi.
+      if (
+        isDev &&
+        /^https?:\/\/(localhost|127\.0\.0\.1|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(
+          origin,
+        )
+      ) {
+        return cb(null, true);
+      }
+      return cb(new Error(`Origin ${origin} not allowed by CORS`), false);
+    },
     credentials: true,
   });
   app.useGlobalFilters(new GlobalExceptionFilter());

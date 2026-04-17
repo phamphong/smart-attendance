@@ -1,6 +1,58 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import { getSession } from './auth';
 
-const API_BASE = __DEV__ ? 'http://localhost:3000' : 'https://api.smartattendance.com';
+/**
+ * Resolve the API base URL for the current runtime:
+ * - Production: use EXPO_PUBLIC_API_URL or the hardcoded prod host.
+ * - Dev on web: localhost works because the browser runs on the dev machine.
+ * - Dev on a physical device / emulator (Expo Go): localhost is the device
+ *   itself, so we derive the dev machine's LAN IP from Expo's hostUri.
+ * - Optionally override everything via EXPO_PUBLIC_API_URL at dev time.
+ */
+function resolveApiBase(): string {
+  const override =
+    (process.env.EXPO_PUBLIC_API_URL as string | undefined) ??
+    (Constants.expoConfig?.extra?.apiUrl as string | undefined);
+  if (override) return override.replace(/\/$/, '');
+
+  if (!__DEV__) {
+    return 'https://api.smartattendance.com';
+  }
+
+  // Web dev: same host as the Metro dev server, port 3000
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') {
+      return `${window.location.protocol}//${window.location.hostname}:3000`;
+    }
+    return 'http://localhost:3000';
+  }
+
+  // Native dev (iOS/Android via Expo Go): derive LAN IP from Expo hostUri.
+  // hostUri looks like "192.168.1.42:8081" or "exp://192.168.1.42:8081".
+  const hostUri =
+    Constants.expoConfig?.hostUri ??
+    (Constants as unknown as { expoGoConfig?: { debuggerHost?: string } })
+      .expoGoConfig?.debuggerHost ??
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost;
+
+  if (hostUri) {
+    const host = hostUri.split(':')[0].replace(/^https?:\/\//, '');
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `http://${host}:3000`;
+    }
+  }
+
+  // Fallback: Android emulator maps host machine to 10.0.2.2; iOS simulator can use localhost.
+  if (Platform.OS === 'android') return 'http://10.0.2.2:3000';
+  return 'http://localhost:3000';
+}
+
+const API_BASE = resolveApiBase();
+if (__DEV__) {
+  console.log('[api] Using API base:', API_BASE);
+}
 
 /**
  * Auto-unwrap the `{ data, meta, error }` envelope used by our custom endpoints,

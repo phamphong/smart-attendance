@@ -8,7 +8,12 @@ export type AuthInstance = ReturnType<typeof betterAuth>;
 
 let authInstance: AuthInstance | null = null;
 
-function parseTrustedOrigins(): string[] {
+/**
+ * Return the trusted-origins callback for better-auth. Using the function form
+ * (instead of a static string[]) lets us accept any LAN IP in dev so Expo Go
+ * on a physical device can sign in without pre-listing every host.
+ */
+function trustedOriginsCallback(request?: Request): string[] {
   const defaults = [
     'http://localhost:3000',
     'http://localhost:5173',
@@ -22,7 +27,33 @@ function parseTrustedOrigins(): string[] {
         .map((s) => s.trim())
         .filter(Boolean)
     : [];
-  return Array.from(new Set([...defaults, ...fromEnv]));
+
+  const allowed = [...defaults, ...fromEnv];
+
+  // In dev, echo the caller's Origin header back if it's a LAN IP, so we
+  // implicitly trust the host Expo Go resolved for us.
+  if (process.env.NODE_ENV !== 'production') {
+    const origin =
+      request?.headers.get('origin') ?? request?.headers.get('referer') ?? null;
+    if (origin) {
+      try {
+        const { hostname, protocol } = new URL(origin);
+        const isLan =
+          hostname === 'localhost' ||
+          hostname === '127.0.0.1' ||
+          /^10\./.test(hostname) ||
+          /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) ||
+          /^192\.168\./.test(hostname);
+        if (isLan) {
+          allowed.push(`${protocol}//${new URL(origin).host}`);
+        }
+      } catch {
+        // ignore malformed origin
+      }
+    }
+  }
+
+  return allowed;
 }
 
 export function createAuthInstance(db: Database): AuthInstance {
@@ -40,7 +71,7 @@ export function createAuthInstance(db: Database): AuthInstance {
     }),
     baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
     secret: process.env.BETTER_AUTH_SECRET,
-    trustedOrigins: parseTrustedOrigins(),
+    trustedOrigins: trustedOriginsCallback,
     emailAndPassword: {
       enabled: true,
     },
