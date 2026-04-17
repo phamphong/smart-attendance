@@ -19,6 +19,7 @@
     "@smart-attendance/shared": "workspace:*",
     "better-auth": "^1",
     "bullmq": "^5",
+    "dotenv": "^16",
     "drizzle-orm": "^0.38",
     "expo-server-sdk": "^3",
     "fastify": "^5",

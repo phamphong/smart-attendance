@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { Inject } from '@nestjs/common';
@@ -9,6 +9,8 @@ import { DATABASE_TOKEN } from '../database/database.providers';
 
 @Injectable()
 export class ReportSchedulerService implements OnModuleInit {
+  private readonly logger = new Logger(ReportSchedulerService.name);
+
   constructor(
     @InjectQueue('reports') private readonly queue: Queue,
     @Inject(DATABASE_TOKEN) private readonly db: Database,
@@ -17,21 +19,27 @@ export class ReportSchedulerService implements OnModuleInit {
   async onModuleInit() {
     if (process.env.DISABLE_QUEUE === 'true') return;
 
-    // Load all active report schedules and register their jobs
-    const activeSchedules = await this.db
-      .select()
-      .from(reportSchedules)
-      .where(eq(reportSchedules.isActive, true));
+    try {
+      // Load all active report schedules and register their jobs
+      const activeSchedules = await this.db
+        .select()
+        .from(reportSchedules)
+        .where(eq(reportSchedules.isActive, true));
 
-    // Remove all existing report repeatable jobs first
-    const existing = await this.queue.getRepeatableJobs();
-    for (const job of existing) {
-      await this.queue.removeRepeatableByKey(job.key);
-    }
+      // Remove all existing report repeatable jobs first
+      const existing = await this.queue.getRepeatableJobs();
+      for (const job of existing) {
+        await this.queue.removeRepeatableByKey(job.key);
+      }
 
-    // Re-register each active schedule
-    for (const schedule of activeSchedules) {
-      await this.scheduleReport(schedule.id, schedule.cronExpression);
+      // Re-register each active schedule
+      for (const schedule of activeSchedules) {
+        await this.scheduleReport(schedule.id, schedule.cronExpression);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Could not initialise report schedules (run migrations?): ${(err as Error).message}`,
+      );
     }
   }
 

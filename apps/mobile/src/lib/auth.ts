@@ -1,13 +1,35 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+const SESSION_KEY = 'session_token';
+
+// Web fallback: use localStorage (SecureStore is not supported on web)
+const isWeb = Platform.OS === 'web';
 
 export async function saveSession(token: string): Promise<void> {
-  await SecureStore.setItemAsync('session_token', token);
+  if (isWeb) {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SESSION_KEY, token);
+    }
+    return;
+  }
+  await SecureStore.setItemAsync(SESSION_KEY, token);
 }
 
 export async function getSession(): Promise<string | null> {
-  return SecureStore.getItemAsync('session_token');
+  if (isWeb) {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(SESSION_KEY);
+  }
+  return SecureStore.getItemAsync(SESSION_KEY);
 }
 
 export async function clearSession(): Promise<void> {
-  await SecureStore.deleteItemAsync('session_token');
+  if (isWeb) {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(SESSION_KEY);
+    }
+    return;
+  }
+  await SecureStore.deleteItemAsync(SESSION_KEY);
 }

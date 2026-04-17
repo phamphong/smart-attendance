@@ -1,9 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
+import { getSession } from './auth';
 
 const API_BASE = __DEV__ ? 'http://localhost:3000' : 'https://api.smartattendance.com';
 
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const token = await SecureStore.getItemAsync('session_token');
+  const token = await getSession();
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
