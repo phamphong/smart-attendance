@@ -12,5 +12,8 @@ export default defineConfig({
     root: './',
     include: ['test/**/*.e2e-spec.ts'],
     setupFiles: ['reflect-metadata'],
+    typecheck: {
+      tsconfig: './tsconfig.spec.json',
+    },
   },
 });

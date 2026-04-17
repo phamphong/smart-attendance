@@ -3,9 +3,11 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import type { Database } from '@smart-attendance/db';
 import * as schema from '@smart-attendance/db';
 
-let authInstance: ReturnType<typeof betterAuth> | null = null;
+export type AuthInstance = ReturnType<typeof betterAuth>;
 
-export function createAuthInstance(db: Database) {
+let authInstance: AuthInstance | null = null;
+
+export function createAuthInstance(db: Database): AuthInstance {
   if (authInstance) return authInstance;
 
   authInstance = betterAuth({
@@ -22,32 +24,18 @@ export function createAuthInstance(db: Database) {
       enabled: true,
     },
     session: {
-      expiresIn: 60 * 60 * 24 * 7, // 7 days in seconds
-      updateAge: 60 * 60 * 24, // 1 day in seconds
+      expiresIn: 60 * 60 * 24 * 7,
+      updateAge: 60 * 60 * 24,
     },
     user: {
       additionalFields: {
-        role: {
-          type: 'string',
-          required: false,
-        },
-        branchId: {
-          type: 'string',
-          required: false,
-        },
-        employeeCode: {
-          type: 'string',
-          required: false,
-        },
-        status: {
-          type: 'string',
-          required: false,
-        },
+        role: { type: 'string', required: false },
+        branchId: { type: 'string', required: false },
+        employeeCode: { type: 'string', required: false },
+        status: { type: 'string', required: false },
       },
     },
-  });
+  }) as unknown as AuthInstance;
 
   return authInstance;
 }
-
-export type AuthInstance = ReturnType<typeof createAuthInstance>;

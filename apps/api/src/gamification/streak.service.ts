@@ -324,7 +324,15 @@ export class StreakService {
   // ─── Private Helpers ──────────────────────────────────────────────────────────
 
   private getRelevantSpecials(
-    specials: { type: string; scope: string; branchId: string | null; streakMode: string | null }[] | undefined,
+    specials:
+      | {
+          type: string;
+          scope: string;
+          branchId: string | null;
+          streakMode: string | null;
+          customSchedule?: DaySchedule | null;
+        }[]
+      | undefined,
     branchId: string,
   ) {
     if (!specials) return [];

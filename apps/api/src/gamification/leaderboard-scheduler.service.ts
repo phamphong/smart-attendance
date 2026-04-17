@@ -7,6 +7,8 @@ export class LeaderboardSchedulerService implements OnModuleInit {
   constructor(@InjectQueue('leaderboard') private readonly queue: Queue) {}
 
   async onModuleInit() {
+    if (process.env.DISABLE_QUEUE === 'true') return;
+
     // Remove existing repeatable jobs to avoid duplicates
     const existing = await this.queue.getRepeatableJobs();
     for (const job of existing) {

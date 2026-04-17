@@ -6,9 +6,10 @@ import { LeaderboardController } from './leaderboard.controller';
 import { LeaderboardProcessor } from './leaderboard.processor';
 import { LeaderboardSchedulerService } from './leaderboard-scheduler.service';
 import { BadgesService } from './badges.service';
+import { DatabaseModule } from '../database/database.module';
 
 @Module({
-  imports: [BullModule.registerQueue({ name: 'leaderboard' })],
+  imports: [DatabaseModule, BullModule.registerQueue({ name: 'leaderboard' })],
   controllers: [LeaderboardController],
   providers: [StreakService, LeaderboardService, BadgesService, LeaderboardProcessor, LeaderboardSchedulerService],
   exports: [StreakService, LeaderboardService, BadgesService],

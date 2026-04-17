@@ -13,5 +13,6 @@
     "rootDir": "./src",
     "baseUrl": "."
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  "exclude": ["**/*.spec.ts", "test/**/*", "dist/**/*", "node_modules"]
 }

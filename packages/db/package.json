@@ -2,8 +2,8 @@
   "name": "@smart-attendance/db",
   "version": "0.0.1",
   "private": true,
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc",
     "db:generate": "drizzle-kit generate",
@@ -19,6 +19,7 @@
     "@smart-attendance/shared": "workspace:*"
   },
   "devDependencies": {
+    "@types/node": "^20",
     "drizzle-kit": "^0.30",
     "tsx": "^4",
     "typescript": "^5.7",

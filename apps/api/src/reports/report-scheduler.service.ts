@@ -15,6 +15,8 @@ export class ReportSchedulerService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if (process.env.DISABLE_QUEUE === 'true') return;
+
     // Load all active report schedules and register their jobs
     const activeSchedules = await this.db
       .select()

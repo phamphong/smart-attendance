@@ -124,9 +124,16 @@ function buildDbMock(options: {
     limit: limitFn,
     orderBy: orderByFn,
   });
+  const dynamicOrderByFn = vi.fn().mockReturnValue({ limit: limitFn });
+  const dynamicWhereFn = vi.fn().mockReturnValue({ orderBy: dynamicOrderByFn });
+  const dynamicFn = vi.fn().mockReturnValue({
+    where: dynamicWhereFn,
+    orderBy: dynamicOrderByFn,
+  });
   const fromFn = vi.fn().mockReturnValue({
     where: whereFnForSelect,
     orderBy: vi.fn().mockReturnValue({ limit: limitFn }),
+    $dynamic: dynamicFn,
   });
   const selectFn = vi.fn().mockReturnValue({ from: fromFn });
 

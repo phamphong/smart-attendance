@@ -46,6 +46,7 @@ describe('App E2E', () => {
     process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/test';
     process.env.BETTER_AUTH_SECRET = 'test-secret-min-32-chars-long-for-testing';
     process.env.BETTER_AUTH_URL = 'http://localhost:3000';
+    process.env.DISABLE_QUEUE = 'true';
 
     const module = await Test.createTestingModule({
       imports: [AppModule],

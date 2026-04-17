@@ -21,9 +21,11 @@
     "bullmq": "^5",
     "drizzle-orm": "^0.38",
     "expo-server-sdk": "^3",
+    "fastify": "^5",
     "nodemailer": "^6",
     "reflect-metadata": "^0.2",
-    "rxjs": "^7"
+    "rxjs": "^7",
+    "zod": "^3.24"
   },
   "devDependencies": {
     "@nestjs/cli": "^11",

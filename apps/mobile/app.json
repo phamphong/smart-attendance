@@ -4,9 +4,13 @@
     "slug": "smart-attendance",
     "version": "1.0.0",
     "scheme": "smart-attendance",
-    "platforms": ["ios", "android"],
+    "platforms": ["ios", "android", "web"],
     "ios": { "bundleIdentifier": "com.smartattendance.app" },
     "android": { "package": "com.smartattendance.app" },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
     "plugins": ["expo-router", "expo-secure-store"]
   }
 }

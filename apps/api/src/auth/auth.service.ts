@@ -37,6 +37,9 @@ export class AuthService implements OnModuleInit {
         : {}),
     });
 
+    if (!this.auth) {
+      throw new Error('Auth service not initialized');
+    }
     return this.auth.handler(webRequest);
   }
 }

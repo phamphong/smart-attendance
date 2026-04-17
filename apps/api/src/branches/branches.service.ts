@@ -42,23 +42,14 @@ export class BranchesService {
     const limit = options.limit ?? 20;
     const fetchLimit = limit + 1;
 
-    let query = this.db
-      .select()
-      .from(branches)
-      .orderBy(desc(branches.createdAt))
-      .limit(fetchLimit);
+    const baseQuery = this.db.select().from(branches).$dynamic();
+    const rows = await (options.cursor
+      ? baseQuery
+          .where(lt(branches.createdAt, new Date(options.cursor)))
+          .orderBy(desc(branches.createdAt))
+          .limit(fetchLimit)
+      : baseQuery.orderBy(desc(branches.createdAt)).limit(fetchLimit));
 
-    if (options.cursor) {
-      const cursorDate = new Date(options.cursor);
-      query = this.db
-        .select()
-        .from(branches)
-        .where(lt(branches.createdAt, cursorDate))
-        .orderBy(desc(branches.createdAt))
-        .limit(fetchLimit);
-    }
-
-    const rows = await query;
     const hasMore = rows.length > limit;
     const data = hasMore ? rows.slice(0, limit) : rows;
     const nextCursor = hasMore ? data[data.length - 1].createdAt.toISOString() : null;

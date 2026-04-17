@@ -6,8 +6,16 @@ import { BullModule } from '@nestjs/bullmq';
   imports: [
     BullModule.forRoot({
       connection: {
-        host: process.env.REDIS_URL ? new URL(process.env.REDIS_URL).hostname : 'localhost',
-        port: process.env.REDIS_URL ? parseInt(new URL(process.env.REDIS_URL).port || '6379') : 6379,
+        host: process.env.REDIS_URL
+          ? new URL(process.env.REDIS_URL).hostname
+          : 'localhost',
+        port: process.env.REDIS_URL
+          ? parseInt(new URL(process.env.REDIS_URL).port || '6379')
+          : 6379,
+        // lazyConnect prevents Redis connection attempt at boot — only connects when a job is added
+        lazyConnect: true,
+        maxRetriesPerRequest: null,
+        enableOfflineQueue: false,
       },
     }),
     BullModule.registerQueue(

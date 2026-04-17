@@ -38,6 +38,9 @@ export class AuthGuard implements CanActivate {
 
     // 3. Call auth.api.getSession({ headers })
     const auth = this.authService.getAuthInstance();
+    if (!auth) {
+      throw new UnauthorizedException('Auth service not initialized');
+    }
     const sessionData = await auth.api.getSession({ headers });
 
     // 4. If no session → throw UnauthorizedException

@@ -1,8 +1,9 @@
+import type { Provider } from '@nestjs/common';
 import { createDb } from '@smart-attendance/db';
 
 export const DATABASE_TOKEN = 'DATABASE_CONNECTION';
 
-export const databaseProviders = [
+export const databaseProviders: Provider[] = [
   {
     provide: DATABASE_TOKEN,
     useFactory: () => {
