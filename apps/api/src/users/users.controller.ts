@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
+import { DevicesService } from '../devices/devices.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { UserRole, updateUserSchema } from '@smart-attendance/shared';
 import type { UpdateUserInput } from '@smart-attendance/shared';
@@ -22,7 +24,10 @@ interface AuthUser {
 
 @Controller('api/users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly devicesService: DevicesService,
+  ) {}
 
   @Get()
   async findAll(
@@ -86,5 +91,25 @@ export class UsersController {
     const parsed = new ZodValidationPipe(updateUserSchema).transform(body) as UpdateUserInput;
     const data = await this.usersService.update(id, parsed);
     return { data, meta: null, error: null };
+  }
+
+  /**
+   * Admin helper: unbind the user's active device. Convenience over
+   * DELETE /api/devices/:deviceId/unbind which requires the device id.
+   */
+  @Delete(':id/device')
+  async unbindDevice(
+    @CurrentUser() user: AuthUser,
+    @Param('id') userId: string,
+  ) {
+    if (user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only admins can unbind other users\' devices');
+    }
+    const active = await this.devicesService.getActiveDevice(userId);
+    if (!active) {
+      throw new NotFoundException('User has no active device');
+    }
+    await this.devicesService.unbindDevice(active.id, user.id);
+    return { data: { success: true }, meta: null, error: null };
   }
 }
