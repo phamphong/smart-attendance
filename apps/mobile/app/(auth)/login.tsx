@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -42,19 +41,27 @@ export default function LoginScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView className="flex-1 bg-blue-50">
       <KeyboardAvoidingView
-        style={styles.container}
+        className="flex-1 justify-center px-6"
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.card}>
-          <Text style={styles.title}>Smart Attendance</Text>
-          <Text style={styles.subtitle}>Sign in to your account</Text>
+        <View className="bg-white rounded-2xl p-8 shadow-md">
+          <Text className="text-2xl font-bold text-center mb-1" style={{ color: '#1E3A5F' }}>
+            Smart Attendance
+          </Text>
+          <Text className="text-sm text-gray-500 text-center mb-6">
+            Sign in to your account
+          </Text>
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? (
+            <View className="bg-red-50 rounded-lg p-3 mb-4">
+              <Text className="text-red-700 text-xs">{error}</Text>
+            </View>
+          ) : null}
 
           <TextInput
-            style={styles.input}
+            className="border border-gray-300 rounded-xl px-4 py-3 text-base text-gray-900 mb-3 bg-gray-50"
             placeholder="Email"
             placeholderTextColor="#9CA3AF"
             value={email}
@@ -66,7 +73,7 @@ export default function LoginScreen() {
           />
 
           <TextInput
-            style={styles.input}
+            className="border border-gray-300 rounded-xl px-4 py-3 text-base text-gray-900 mb-3 bg-gray-50"
             placeholder="Password"
             placeholderTextColor="#9CA3AF"
             value={password}
@@ -76,7 +83,8 @@ export default function LoginScreen() {
           />
 
           <TouchableOpacity
-            style={[styles.button, isLoading && styles.buttonDisabled]}
+            className="bg-blue-600 rounded-xl py-3.5 items-center mt-2"
+            style={isLoading ? { opacity: 0.6 } : undefined}
             onPress={handleLogin}
             disabled={isLoading}
             activeOpacity={0.8}
@@ -84,7 +92,7 @@ export default function LoginScreen() {
             {isLoading ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.buttonText}>Sign In</Text>
+              <Text className="text-white text-base font-semibold">Sign In</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -92,72 +100,3 @@ export default function LoginScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: '#EFF6FF',
-  },
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 32,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#1E3A5F',
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  error: {
-    backgroundColor: '#FEF2F2',
-    color: '#B91C1C',
-    fontSize: 13,
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#111827',
-    marginBottom: 14,
-    backgroundColor: '#F9FAFB',
-  },
-  button: {
-    backgroundColor: '#2563EB',
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-});
