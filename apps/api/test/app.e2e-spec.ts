@@ -14,6 +14,10 @@ import { AppModule } from '../src/app.module';
 import { DATABASE_TOKEN } from '../src/database/database.providers';
 import { AuthService } from '../src/auth/auth.service';
 import { AuthGuard, IS_PUBLIC_KEY } from '../src/common/guards/auth.guard';
+import { BadgesService } from '../src/gamification/badges.service';
+import { StreakService } from '../src/gamification/streak.service';
+import { LeaderboardService } from '../src/gamification/leaderboard.service';
+import { ReportSchedulerService } from '../src/reports/report-scheduler.service';
 
 /**
  * Minimal guard used in E2E tests.
@@ -58,6 +62,14 @@ describe('App E2E', () => {
       })
       .overrideProvider(AuthGuard)
       .useClass(TestAuthGuard)
+      .overrideProvider(StreakService)
+      .useValue({ calculateStreak: vi.fn().mockResolvedValue({ onTimeStreak: 0, fullTimeStreak: 0 }) })
+      .overrideProvider(BadgesService)
+      .useValue({ checkBadges: vi.fn().mockResolvedValue([]) })
+      .overrideProvider(LeaderboardService)
+      .useValue({ refreshWeekly: vi.fn(), refreshMonthly: vi.fn(), getWeeklyRankings: vi.fn().mockResolvedValue([]), getMonthlyRankings: vi.fn().mockResolvedValue([]), getUserRanking: vi.fn().mockResolvedValue(null) })
+      .overrideProvider(ReportSchedulerService)
+      .useValue({ onModuleInit: vi.fn().mockResolvedValue(undefined) })
       .compile();
 
     app = module.createNestApplication<NestFastifyApplication>(
