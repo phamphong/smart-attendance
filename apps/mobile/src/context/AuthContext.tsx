@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import * as Device from 'expo-device';
-import { api, apiFetch } from '@/lib/api';
+import { api, apiFetch, apiFetchWithResponse } from '@/lib/api';
 import { clearSession, getSession, saveSession } from '@/lib/auth';
 
 interface User {
@@ -35,8 +35,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(false);
         return;
       }
-      const sessionUser = await apiFetch<User>('/api/auth/get-session');
-      setUser(sessionUser);
+      const result = await apiFetch<{ user: User; session: unknown } | null>(
+        '/api/auth/get-session',
+      );
+      if (result?.user) {
+        setUser(result.user);
+      } else {
+        await clearSession();
+      }
     } catch {
       await clearSession();
     } finally {
@@ -66,13 +72,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function login(email: string, password: string): Promise<void> {
-    const result = await api.post<{ token: string; user: User }>(
-      '/api/auth/sign-in/email',
-      { email, password }
-    );
-    await saveSession(result.token);
-    setUser(result.user);
-    // Auto-bind device after successful login
+    const { body, headers } = await apiFetchWithResponse<{
+      token?: string;
+      user: User;
+    }>('/api/auth/sign-in/email', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+
+    // With the bearer plugin, better-auth returns the session token in the
+    // `set-auth-token` response header (preferred for native/web without cookies).
+    // Fall back to body.token for compatibility.
+    const token = headers.get('set-auth-token') ?? body.token;
+    if (!token) {
+      throw new Error('No session token returned from sign-in');
+    }
+
+    await saveSession(token);
+    setUser(body.user);
     await bindDevice();
   }
 

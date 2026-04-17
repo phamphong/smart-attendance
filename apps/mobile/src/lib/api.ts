@@ -13,8 +13,29 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     },
   });
   const json = await res.json();
+  console.log('API Response:', { path, status: res.status, body: json });
   if (!res.ok) throw new Error(json.error?.message || 'Request failed');
-  return json.data;
+  return json;
+}
+
+// Like apiFetch but returns both the parsed JSON body and the response headers.
+// Use this for auth sign-in where the bearer token is in the `set-auth-token` header.
+export async function apiFetchWithResponse<T>(
+  path: string,
+  options?: RequestInit,
+): Promise<{ body: T; headers: Headers; status: number }> {
+  const token = await getSession();
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options?.headers,
+    },
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error((body as any)?.error?.message || (body as any)?.message || 'Request failed');
+  return { body, headers: res.headers, status: res.status };
 }
 
 export const api = {

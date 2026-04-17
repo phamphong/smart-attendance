@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import type { Database } from '@smart-attendance/db';
 import * as schema from '@smart-attendance/db';
@@ -55,6 +56,7 @@ export function createAuthInstance(db: Database): AuthInstance {
         status: { type: 'string', required: false },
       },
     },
+    plugins: [bearer()],
   }) as unknown as AuthInstance;
 
   return authInstance;
