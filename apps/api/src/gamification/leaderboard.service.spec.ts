@@ -289,9 +289,11 @@ describe('LeaderboardService', () => {
       // branch-2: avg=110, branch-1: avg=(55+22)/2=38.5
       expect(result).toHaveLength(2);
       expect(result[0].branchId).toBe('branch-2');
-      expect(result[0].branchScore).toBe(110);
+      expect(result[0].position).toBe(1);
+      expect(result[0].avgScore).toBe(110);
       expect(result[1].branchId).toBe('branch-1');
-      expect(result[1].branchScore).toBeCloseTo(38.5);
+      expect(result[1].position).toBe(2);
+      expect(result[1].avgScore).toBeCloseTo(38.5);
     });
 
     it('assigns branchScore of 0 for empty branches', async () => {
@@ -323,7 +325,8 @@ describe('LeaderboardService', () => {
       const result = await service.calculateSystemLeaderboard('2026-04');
 
       expect(result).toHaveLength(1);
-      expect(result[0].branchScore).toBe(0);
+      expect(result[0].avgScore).toBe(0);
+      expect(result[0].totalEmployees).toBe(0);
     });
   });
 });

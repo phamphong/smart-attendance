@@ -35,6 +35,18 @@ vi.mock('@smart-attendance/db', () => ({
     createdAt: 'createdAt',
     updatedAt: 'updatedAt',
   },
+  leaveRequests: {
+    id: 'id',
+    userId: 'userId',
+    status: 'status',
+    startDate: 'startDate',
+    endDate: 'endDate',
+  },
+  user: {
+    id: 'id',
+    branchId: 'branchId',
+    status: 'status',
+  },
 }));
 
 // Mock drizzle-orm operators
@@ -43,7 +55,8 @@ vi.mock('drizzle-orm', () => ({
   and: vi.fn((...conditions: unknown[]) => ({ conditions, type: 'and' })),
   gte: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'gte' })),
   lt: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'lt' })),
-  sql: vi.fn(),
+  lte: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'lte' })),
+  sql: Object.assign(vi.fn(), { raw: vi.fn() }),
 }));
 
 import { DashboardService } from './dashboard.service';
@@ -170,12 +183,19 @@ function buildExplicitDbMock(selectResults: unknown[][]) {
     const rows = selectResults[callIdx] ?? [];
     callIdx++;
 
-    // Make a thenable that also supports chaining
+    // Make a thenable that also supports chaining (where, limit, innerJoin)
     const makeThenable = (data: unknown[]) => {
       const p = Promise.resolve(data);
       const limitFn = vi.fn().mockImplementation(() => makeThenable(data));
       const whereFn = vi.fn().mockImplementation(() => makeThenable(data));
-      return Object.assign(p, { where: whereFn, limit: limitFn });
+      const innerJoinFn = vi.fn().mockImplementation(() => makeThenable(data));
+      const leftJoinFn = vi.fn().mockImplementation(() => makeThenable(data));
+      return Object.assign(p, {
+        where: whereFn,
+        limit: limitFn,
+        innerJoin: innerJoinFn,
+        leftJoin: leftJoinFn,
+      });
     };
 
     const fromFn = vi.fn().mockImplementation(() => makeThenable(rows));
@@ -219,30 +239,38 @@ describe('DashboardService', () => {
         makeAttendanceRecord({ id: 'att-5', status: AttendanceStatus.EARLY_LEAVE }),
       ];
 
-      const db = buildExplicitDbMock([records]);
+      // 3 parallel queries: attendance, approvedLeavesToday, userCountRows
+      const db = buildExplicitDbMock([
+        records,
+        [], // no approved leaves today
+        [{ count: 10 }], // 10 active users in total
+      ]);
       const service = buildService(db as never);
 
       const result = await service.getTodaySummary();
 
-      expect(result.totalEmployees).toBe(5);
-      expect(result.present).toBe(4); // 2 on_time + 1 late + 1 early_leave
-      expect(result.onTime).toBe(3);  // 2 on_time + 1 early_leave
+      // present = on_time + early_leave (3)
+      expect(result.present).toBe(3);
       expect(result.late).toBe(1);
       expect(result.absent).toBe(1);
+      expect(result.onLeave).toBe(0);
+      expect(result.totalEmployees).toBe(10);
+      // onTimeRate = present / (present + late) * 100 = 3 / 4 * 100 = 75
+      expect(result.onTimeRate).toBe(75);
     });
 
     it('should return zeros when no records exist', async () => {
-      const db = buildExplicitDbMock([[]]);
+      const db = buildExplicitDbMock([[], [], [{ count: 0 }]]);
       const service = buildService(db as never);
 
       const result = await service.getTodaySummary();
 
       expect(result.totalEmployees).toBe(0);
       expect(result.present).toBe(0);
-      expect(result.onTime).toBe(0);
       expect(result.late).toBe(0);
       expect(result.absent).toBe(0);
-      expect(result.overtime).toBe(0);
+      expect(result.onLeave).toBe(0);
+      expect(result.onTimeRate).toBe(0);
     });
 
     it('should filter by branchId when provided', async () => {
@@ -250,27 +278,30 @@ describe('DashboardService', () => {
         makeAttendanceRecord({ id: 'att-1', branchId: 'branch-1', status: AttendanceStatus.ON_TIME }),
       ];
 
-      const db = buildExplicitDbMock([records]);
+      const db = buildExplicitDbMock([records, [], [{ count: 1 }]]);
       const service = buildService(db as never);
 
       const result = await service.getTodaySummary('branch-1');
 
       expect(result.totalEmployees).toBe(1);
-      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(result.present).toBe(1);
     });
 
-    it('should count overtime for records with checkOutAt', async () => {
+    it('should count on-leave users via approved leaves', async () => {
       const records = [
-        makeAttendanceRecord({ id: 'att-1', status: AttendanceStatus.ON_TIME, checkOutAt: new Date() }),
-        makeAttendanceRecord({ id: 'att-2', status: AttendanceStatus.ON_TIME, checkOutAt: null }),
+        makeAttendanceRecord({ id: 'att-1', status: AttendanceStatus.ON_TIME }),
       ];
-
-      const db = buildExplicitDbMock([records]);
+      // 2 users on approved leave today
+      const leaves = [
+        { userId: 'u-1', branchId: 'branch-1' },
+        { userId: 'u-2', branchId: 'branch-1' },
+      ];
+      const db = buildExplicitDbMock([records, leaves, [{ count: 5 }]]);
       const service = buildService(db as never);
 
       const result = await service.getTodaySummary();
 
-      expect(result.overtime).toBe(1);
+      expect(result.onLeave).toBe(2);
     });
   });
 
@@ -381,10 +412,12 @@ describe('DashboardService', () => {
       expect(result).toHaveLength(1);
       expect(result[0].branchId).toBe('branch-1');
       expect(result[0].branchName).toBe('HQ Branch');
-      expect(result[0].onTime).toBe(1);
+      expect(result[0].present).toBe(1);
       expect(result[0].late).toBe(1);
       expect(result[0].absent).toBe(1);
       expect(result[0].total).toBe(3);
+      // onTimeRate = present / total * 100 = 1/3 * 100 ≈ 33.33
+      expect(result[0].onTimeRate).toBeCloseTo(33.33, 1);
     });
 
     it('should return empty array when no branches exist', async () => {
@@ -420,9 +453,11 @@ describe('DashboardService', () => {
       const result = await service.getTopBranches(10);
 
       expect(result[0].branchId).toBe('branch-2'); // Higher on-time rate
-      expect(result[0].onTimeRate).toBe(1.0);
+      expect(result[0].rank).toBe(1);
+      expect(result[0].onTimeRate).toBe(100); // 0-100 scale
       expect(result[1].branchId).toBe('branch-1');
-      expect(result[1].onTimeRate).toBe(0.5);
+      expect(result[1].rank).toBe(2);
+      expect(result[1].onTimeRate).toBe(50);
     });
 
     it('should respect the limit parameter', async () => {

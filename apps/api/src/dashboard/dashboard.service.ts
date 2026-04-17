@@ -1,8 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
-import { attendanceRecords, branches, dashboardLayouts } from '@smart-attendance/db';
+import { and, eq, gte, lt, lte, sql } from 'drizzle-orm';
+import {
+  attendanceRecords,
+  branches,
+  dashboardLayouts,
+  leaveRequests,
+  user,
+} from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
-import { AttendanceStatus, DashboardBreakpoint } from '@smart-attendance/shared';
+import {
+  AttendanceStatus,
+  DashboardBreakpoint,
+  LeaveStatus,
+} from '@smart-attendance/shared';
 import { DATABASE_TOKEN } from '../database/database.providers';
 
 @Injectable()
@@ -15,47 +25,76 @@ export class DashboardService {
 
   async getTodaySummary(branchId?: string) {
     const { startOfDay, endOfDay } = this.getTodayBounds();
+    const todayDate = this.toLocalDateString(new Date());
 
-    const conditions = [
+    const attendanceConditions = [
       gte(attendanceRecords.checkInAt, startOfDay),
       lt(attendanceRecords.checkInAt, endOfDay),
     ];
-
     if (branchId) {
-      conditions.push(eq(attendanceRecords.branchId, branchId));
+      attendanceConditions.push(eq(attendanceRecords.branchId, branchId));
     }
 
-    const records = await this.db
-      .select()
-      .from(attendanceRecords)
-      .where(and(...conditions));
+    const [records, approvedLeavesToday, userCountRows] = await Promise.all([
+      this.db
+        .select()
+        .from(attendanceRecords)
+        .where(and(...attendanceConditions)),
+
+      this.db
+        .select({ userId: leaveRequests.userId, branchId: user.branchId })
+        .from(leaveRequests)
+        .innerJoin(user, eq(leaveRequests.userId, user.id))
+        .where(
+          and(
+            eq(leaveRequests.status, LeaveStatus.APPROVED),
+            lte(leaveRequests.startDate, todayDate),
+            gte(leaveRequests.endDate, todayDate),
+          ),
+        ),
+
+      branchId
+        ? this.db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(user)
+            .where(and(eq(user.branchId, branchId), eq(user.status, 'active')))
+        : this.db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(user)
+            .where(eq(user.status, 'active')),
+    ]);
 
     let present = 0;
-    let onTime = 0;
     let late = 0;
     let absent = 0;
-    let overtime = 0;
 
     for (const record of records) {
       if (record.status === AttendanceStatus.ABSENT) {
         absent++;
+      } else if (record.status === AttendanceStatus.LATE) {
+        late++;
       } else {
+        // ON_TIME or EARLY_LEAVE — counted as present
         present++;
-        if (record.status === AttendanceStatus.ON_TIME || record.status === AttendanceStatus.EARLY_LEAVE) {
-          onTime++;
-        } else if (record.status === AttendanceStatus.LATE) {
-          late++;
-        }
-        // Count overtime: checked out and stayed beyond scheduled time
-        if (record.checkOutAt) {
-          overtime++;
-        }
       }
     }
 
-    const totalEmployees = records.length;
+    const onLeave = branchId
+      ? approvedLeavesToday.filter((l) => l.branchId === branchId).length
+      : approvedLeavesToday.length;
 
-    return { totalEmployees, present, onTime, late, absent, overtime };
+    const totalEmployees = userCountRows[0]?.count ?? 0;
+    const attended = present + late;
+    const onTimeRate = attended > 0 ? (present / attended) * 100 : 0;
+
+    return {
+      totalEmployees,
+      present,
+      late,
+      absent,
+      onLeave,
+      onTimeRate,
+    };
   }
 
   // ─── Trend ────────────────────────────────────────────────────────────────────
@@ -147,7 +186,7 @@ export class DashboardService {
     return allBranches.map((branch) => {
       const branchRecords = records.filter((r) => r.branchId === branch.id);
 
-      let onTime = 0;
+      let present = 0;
       let late = 0;
       let absent = 0;
 
@@ -157,17 +196,21 @@ export class DashboardService {
         } else if (r.status === AttendanceStatus.LATE) {
           late++;
         } else {
-          onTime++;
+          present++;
         }
       }
+
+      const total = branchRecords.length;
+      const onTimeRate = total > 0 ? (present / total) * 100 : 0;
 
       return {
         branchId: branch.id,
         branchName: branch.name,
-        onTime,
+        present,
         late,
         absent,
-        total: branchRecords.length,
+        total,
+        onTimeRate,
       };
     });
   }
@@ -196,7 +239,10 @@ export class DashboardService {
         (r) => r.status === AttendanceStatus.ON_TIME || r.status === AttendanceStatus.EARLY_LEAVE,
       ).length;
 
-      const onTimeRate = totalEmployees > 0 ? onTimeCount / totalEmployees : 0;
+      // On-time rate as percentage 0-100 for direct UI display
+      const onTimeRate = totalEmployees > 0
+        ? (onTimeCount / totalEmployees) * 100
+        : 0;
 
       return {
         branchId: branch.id,
@@ -206,10 +252,11 @@ export class DashboardService {
       };
     });
 
-    // Sort by on-time rate descending, take top N
+    // Sort by on-time rate desc, take top N, assign rank (1-based)
     return branchStats
       .sort((a, b) => b.onTimeRate - a.onTimeRate)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((b, i) => ({ rank: i + 1, ...b }));
   }
 
   // ─── Layout ───────────────────────────────────────────────────────────────────

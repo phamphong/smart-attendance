@@ -9,7 +9,9 @@ import {
 import { branches } from './branch';
 
 export type UserRanking = {
+  position: number;
   userId: string;
+  name: string;
   onTimeStreak: number;
   fullTimeStreak: number;
   score: number;
