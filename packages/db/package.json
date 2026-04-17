@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@types/node": "^20",
+    "better-auth": "^1",
     "drizzle-kit": "^0.30",
     "tsx": "^4",
     "typescript": "^5.7",
