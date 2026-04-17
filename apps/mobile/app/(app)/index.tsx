@@ -39,6 +39,7 @@ interface CheckInPayload {
   method: 'wifi' | 'gps';
   deviceFingerprint: string;
   wifiSsid?: string;
+  wifiBssid?: string;
   latitude?: number;
   longitude?: number;
 }
@@ -96,6 +97,7 @@ export default function HomeScreen() {
 
   const [locationInfo, setLocationInfo] = useState<{
     ssid: string | null;
+    bssid: string | null;
     latitude: number | null;
     longitude: number | null;
     isMock: boolean;
@@ -103,6 +105,7 @@ export default function HomeScreen() {
     autoAvailable: boolean;
   }>({
     ssid: null,
+    bssid: null,
     latitude: null,
     longitude: null,
     isMock: false,
@@ -137,6 +140,7 @@ export default function HomeScreen() {
           setLocationInfo(prev => ({
             ...prev,
             ssid: wifi.ssid,
+            bssid: wifi.bssid,
             method: 'wifi',
             autoAvailable: true,
           }));
@@ -198,7 +202,11 @@ export default function HomeScreen() {
     // Re-check live location at the moment of action
     const wifi = await checkWifi();
     if (wifi.ssid) {
-      return { method: 'wifi', wifiSsid: wifi.ssid };
+      return {
+        method: 'wifi',
+        wifiSsid: wifi.ssid,
+        ...(wifi.bssid ? { wifiBssid: wifi.bssid } : {}),
+      };
     }
     const gps = await checkGps();
     if (gps) {

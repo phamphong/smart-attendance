@@ -13,6 +13,7 @@
   "dependencies": {
     "@smart-attendance/shared": "workspace:*",
     "@expo/metro-runtime": "~6.1.2",
+    "@react-native-community/netinfo": "11.4.1",
     "@react-navigation/native": "^7",
     "@tanstack/react-query": "^5",
     "expo": "~54.0.0",
