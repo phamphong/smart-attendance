@@ -41,10 +41,9 @@ export class BranchesController {
   // ─── Branch CRUD ─────────────────────────────────────────────────────────────
 
   @Post()
-  @UsePipes(new ZodValidationPipe(createBranchSchema))
   async create(
     @CurrentUser() user: AuthUser,
-    @Body() body: CreateBranchInput,
+    @Body(new ZodValidationPipe(createBranchSchema)) body: CreateBranchInput,
   ) {
     if (user.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Only admins can create branches');

@@ -34,30 +34,27 @@ export class AttendanceController {
   constructor(private readonly attendanceService: AttendanceService) {}
 
   @Post('check-in')
-  @UsePipes(new ZodValidationPipe(checkInSchema))
   async checkIn(
     @CurrentUser() user: AuthUser,
-    @Body() body: CheckInInput,
+    @Body(new ZodValidationPipe(checkInSchema)) body: CheckInInput,
   ) {
     const data = await this.attendanceService.checkIn(user.id, body);
     return { data, meta: null, error: null };
   }
 
   @Post('check-out')
-  @UsePipes(new ZodValidationPipe(checkOutSchema))
   async checkOut(
     @CurrentUser() user: AuthUser,
-    @Body() body: CheckOutInput,
+    @Body(new ZodValidationPipe(checkOutSchema)) body: CheckOutInput,
   ) {
     const data = await this.attendanceService.checkOut(user.id, body);
     return { data, meta: null, error: null };
   }
 
   @Post('manual')
-  @UsePipes(new ZodValidationPipe(manualAttendanceSchema))
   async createManualRecord(
     @CurrentUser() user: AuthUser,
-    @Body() body: ManualAttendanceInput,
+    @Body(new ZodValidationPipe(manualAttendanceSchema)) body: ManualAttendanceInput,
   ) {
     const data = await this.attendanceService.createManualRecord(user.id, body);
     return { data, meta: null, error: null };

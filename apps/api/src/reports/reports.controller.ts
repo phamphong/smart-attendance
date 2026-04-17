@@ -43,10 +43,9 @@ export class ReportsController {
   ) {}
 
   @Post('generate')
-  @UsePipes(new ZodValidationPipe(generateReportSchema))
   async generateReport(
     @CurrentUser() user: AuthUser,
-    @Body() body: GenerateReportInput,
+    @Body(new ZodValidationPipe(generateReportSchema)) body: GenerateReportInput,
   ) {
     if (user.role !== UserRole.ADMIN && user.role !== UserRole.MANAGER) {
       throw new ForbiddenException('Only admins or managers can generate reports');
@@ -105,10 +104,9 @@ export class ReportSchedulesController {
   ) {}
 
   @Post()
-  @UsePipes(new ZodValidationPipe(createReportScheduleSchema))
   async create(
     @CurrentUser() user: AuthUser,
-    @Body() body: CreateReportScheduleInput,
+    @Body(new ZodValidationPipe(createReportScheduleSchema)) body: CreateReportScheduleInput,
   ) {
     if (user.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Only admins can create report schedules');

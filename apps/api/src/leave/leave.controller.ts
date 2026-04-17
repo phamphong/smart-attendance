@@ -29,10 +29,9 @@ export class LeaveController {
   // ─── Create Leave Request ─────────────────────────────────────────────────────
 
   @Post()
-  @UsePipes(new ZodValidationPipe(createLeaveSchema))
   async create(
     @CurrentUser() currentUser: AuthUser,
-    @Body() body: CreateLeaveInput,
+    @Body(new ZodValidationPipe(createLeaveSchema)) body: CreateLeaveInput,
   ) {
     const data = await this.leaveService.create(currentUser.id, body);
     return { data, meta: null, error: null };

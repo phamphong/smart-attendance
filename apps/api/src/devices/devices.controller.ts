@@ -27,10 +27,9 @@ export class DevicesController {
   constructor(private readonly devicesService: DevicesService) {}
 
   @Post('bind')
-  @UsePipes(new ZodValidationPipe(bindDeviceSchema))
   async bindDevice(
     @CurrentUser() user: AuthUser,
-    @Body() body: BindDeviceInput,
+    @Body(new ZodValidationPipe(bindDeviceSchema)) body: BindDeviceInput,
   ) {
     const device = await this.devicesService.bindDevice(user.id, body);
     return { data: device, error: null };
