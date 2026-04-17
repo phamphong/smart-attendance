@@ -20,10 +20,17 @@ import { api } from '@/lib/api';
 type LeaveType = 'annual' | 'sick' | 'personal' | 'unpaid';
 type LeaveStatus = 'pending' | 'approved' | 'rejected';
 
+interface LeaveBalanceEntry {
+  total: number | null;
+  used: number;
+  remaining: number | null;
+}
+
 interface LeaveBalance {
-  annual: number;
-  sick: number;
-  personal: number;
+  annual: LeaveBalanceEntry;
+  sick: LeaveBalanceEntry;
+  personal: LeaveBalanceEntry;
+  unpaid: LeaveBalanceEntry;
 }
 
 interface LeaveRequest {
@@ -43,12 +50,6 @@ interface CreateLeavePayload {
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-
-const LEAVE_TOTALS: Record<string, number> = {
-  annual: 12,
-  sick: 5,
-  personal: 3,
-};
 
 const LEAVE_TYPE_LABELS: Record<LeaveType, string> = {
   annual: 'Annual',
@@ -91,8 +92,9 @@ function BalanceCard({ balance, isLoading }: { balance?: LeaveBalance; isLoading
       ) : (
         <View style={styles.balanceRow}>
           {(['annual', 'sick', 'personal'] as (keyof LeaveBalance)[]).map((key) => {
-            const remaining = balance?.[key] ?? 0;
-            const total = LEAVE_TOTALS[key];
+            const entry = balance?.[key];
+            const remaining = entry?.remaining ?? 0;
+            const total = entry?.total ?? 0;
             return (
               <View key={key} style={styles.balanceItem}>
                 <Text style={styles.balanceCount}>{remaining}</Text>
