@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert } from 'react-native';
 import * as Device from 'expo-device';
 import { api, apiFetch, apiFetchWithResponse } from '@/lib/api';
 import { clearSession, getSession, saveSession } from '@/lib/auth';
+import { getDeviceFingerprint, getDevicePlatform } from '@/lib/device';
 
 interface User {
   id: string;
@@ -52,9 +53,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function bindDevice() {
     const deviceInfo = {
-      deviceFingerprint: `${Device.modelId ?? 'unknown'}-${Device.osInternalBuildId ?? 'unknown'}`,
-      deviceName: Device.deviceName ?? Device.modelName ?? 'Unknown',
-      platform: Platform.OS === 'ios' ? 'ios' : 'android',
+      deviceFingerprint: getDeviceFingerprint(),
+      deviceName:
+        (Device as { deviceName?: string | null }).deviceName ??
+        (Device as { modelName?: string | null }).modelName ??
+        'Unknown device',
+      platform: getDevicePlatform(),
     };
 
     try {
