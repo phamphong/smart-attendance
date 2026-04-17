@@ -38,6 +38,38 @@ export class LeaveController {
     return { data, meta: null, error: null };
   }
 
+  /**
+   * List leaves (admin/manager list view). Admin sees all; manager sees own
+   * branch only. Filter by `status` and optionally `branchId` (admin).
+   */
+  @Get()
+  async list(
+    @CurrentUser() currentUser: AuthUser,
+    @Query('status') status?: string,
+    @Query('branchId') branchId?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limitStr?: string,
+  ) {
+    let effectiveBranchId = branchId;
+    if (currentUser.role === UserRole.MANAGER) {
+      if (!currentUser.branchId) {
+        throw new ForbiddenException('Manager has no assigned branch');
+      }
+      effectiveBranchId = currentUser.branchId;
+    } else if (currentUser.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only admins or managers can list leaves');
+    }
+
+    const limit = limitStr ? parseInt(limitStr, 10) : 50;
+    const result = await this.leaveService.list({
+      branchId: effectiveBranchId,
+      status: status as LeaveStatus | undefined,
+      cursor,
+      limit,
+    });
+    return { data: result.data, meta: result.meta, error: null };
+  }
+
   // ─── Get Current User's Balance ───────────────────────────────────────────────
 
   @Get('balance')

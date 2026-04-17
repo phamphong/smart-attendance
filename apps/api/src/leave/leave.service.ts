@@ -101,6 +101,50 @@ export class LeaveService {
     return { data, meta: { cursor: nextCursor, hasMore } };
   }
 
+  /**
+   * List leaves across branches (admin) or scoped to a branch (manager).
+   * Optional filter by status. Used by admin LeavePage.
+   */
+  async list(options: {
+    branchId?: string;
+    status?: LeaveStatus;
+    cursor?: string;
+    limit?: number;
+  }) {
+    const limit = options.limit ?? 50;
+    const fetchLimit = limit + 1;
+
+    const conditions: ReturnType<typeof eq>[] = [];
+    if (options.branchId) {
+      conditions.push(eq(user.branchId, options.branchId));
+    }
+    if (options.status) {
+      conditions.push(eq(leaveRequests.status, options.status));
+    }
+    if (options.cursor) {
+      conditions.push(lt(leaveRequests.createdAt, new Date(options.cursor)));
+    }
+
+    const baseQuery = this.db
+      .select({ leave: leaveRequests })
+      .from(leaveRequests)
+      .innerJoin(user, eq(leaveRequests.userId, user.id))
+      .$dynamic();
+
+    const rows = await (conditions.length > 0
+      ? baseQuery.where(and(...conditions)).orderBy(desc(leaveRequests.createdAt)).limit(fetchLimit)
+      : baseQuery.orderBy(desc(leaveRequests.createdAt)).limit(fetchLimit));
+
+    const hasMore = rows.length > limit;
+    const data = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? data[data.length - 1].leave.createdAt.toISOString() : null;
+
+    return {
+      data: data.map((r) => r.leave),
+      meta: { cursor: nextCursor, hasMore },
+    };
+  }
+
   // ─── Find By Branch ───────────────────────────────────────────────────────────
 
   async findByBranch(

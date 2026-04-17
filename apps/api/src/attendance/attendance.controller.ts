@@ -63,6 +63,48 @@ export class AttendanceController {
     return { data, meta: null, error: null };
   }
 
+  /**
+   * List attendance records (admin/manager list view for the Attendance page).
+   * - Admin: can pass any branchId (or none for all branches).
+   * - Manager: scoped to their own branch regardless of query param.
+   * - Employee: forbidden (employees use /me).
+   */
+  @Get()
+  async list(
+    @CurrentUser() user: AuthUser,
+    @Query('date') date?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+    @Query('branchId') branchId?: string,
+    @Query('isManual') isManualStr?: string,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limitStr?: string,
+  ) {
+    let effectiveBranchId = branchId;
+    if (user.role === UserRole.MANAGER) {
+      if (!user.branchId) {
+        throw new ForbiddenException('Manager has no assigned branch');
+      }
+      effectiveBranchId = user.branchId;
+    } else if (user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only admins or managers can list attendance');
+    }
+
+    const limit = limitStr ? parseInt(limitStr, 10) : 50;
+    const isManual = isManualStr === 'true' ? true : isManualStr === 'false' ? false : undefined;
+
+    const result = await this.attendanceService.list({
+      branchId: effectiveBranchId,
+      date,
+      startDate,
+      endDate,
+      isManual,
+      cursor,
+      limit,
+    });
+    return { data: result.records, meta: result.meta, error: null };
+  }
+
   @Get('today')
   async getTodayRecord(@CurrentUser() user: AuthUser) {
     const data = await this.attendanceService.getTodayRecord(user.id);
