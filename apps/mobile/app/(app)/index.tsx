@@ -228,11 +228,15 @@ export default function HomeScreen() {
       return;
     }
     const locPayload = await buildLocationPayload();
-    checkInMutation.mutate({
+    const payload = {
       branchId: branchIdForCheckIn,
       deviceFingerprint: getDeviceFingerprint(),
       ...locPayload,
-    });
+    };
+    if (__DEV__) {
+      console.log('[check-in] payload:', JSON.stringify(payload, null, 2));
+    }
+    checkInMutation.mutate(payload);
   }
 
   async function handleCheckOut() {
