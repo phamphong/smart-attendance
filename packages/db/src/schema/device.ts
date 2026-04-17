@@ -25,6 +25,7 @@ export const devices = pgTable(
     deviceName: text('device_name').notNull(),
     platform: devicePlatformEnum('platform').notNull(),
     isActive: boolean('is_active').notNull().default(true),
+    pushToken: text('push_token'),
     boundAt: timestamp('bound_at').notNull().defaultNow(),
     lastChangeAt: timestamp('last_change_at').notNull().defaultNow(),
   },

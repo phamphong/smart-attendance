@@ -17,6 +17,7 @@ import {
 } from '@smart-attendance/shared';
 import type { GenerateReportInput } from '@smart-attendance/shared';
 import { DATABASE_TOKEN } from '../database/database.providers';
+import { EmailService } from '../notifications/email.service';
 
 export interface EmployeeReportRow {
   userId: string;
@@ -34,6 +35,7 @@ export interface EmployeeReportRow {
 export class ReportsService {
   constructor(
     @Inject(DATABASE_TOKEN) private readonly db: Database,
+    private readonly emailService: EmailService,
   ) {}
 
   // ─── Generate Report ──────────────────────────────────────────────────────────
@@ -300,6 +302,15 @@ export class ReportsService {
         createdAt: now,
       })
       .returning();
+
+    // Send email to recipients if any
+    if (schedule.recipients && schedule.recipients.length > 0) {
+      await this.emailService.sendReportEmail(
+        schedule.recipients,
+        `Attendance Report: ${startDate} - ${endDate}`,
+        { periodStart: startDate, periodEnd: endDate, records: reportData },
+      );
+    }
 
     return {
       data: reportData,

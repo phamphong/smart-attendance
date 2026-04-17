@@ -6,9 +6,10 @@ import { ReportProcessor } from './report.processor';
 import { ReportSchedulerService } from './report-scheduler.service';
 import { ReportsController, ReportSchedulesController } from './reports.controller';
 import { DatabaseModule } from '../database/database.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [DatabaseModule, BullModule.registerQueue({ name: 'reports' })],
+  imports: [DatabaseModule, BullModule.registerQueue({ name: 'reports' }), NotificationsModule],
   controllers: [ReportsController, ReportSchedulesController],
   providers: [ReportsService, ReportScheduleService, ReportProcessor, ReportSchedulerService],
   exports: [ReportsService, ReportScheduleService, ReportSchedulerService],

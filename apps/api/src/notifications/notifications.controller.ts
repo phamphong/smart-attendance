@@ -4,10 +4,12 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import { NotificationsService } from './notifications.service';
 import { PreferencesService } from './preferences.service';
+import { PushService } from './push.service';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { NotificationType } from '@smart-attendance/shared';
 import type { UpdatePreferenceInput } from '@smart-attendance/shared';
@@ -21,7 +23,14 @@ export class NotificationsController {
   constructor(
     private readonly notificationsService: NotificationsService,
     private readonly preferencesService: PreferencesService,
+    private readonly pushService: PushService,
   ) {}
+
+  @Post('register-push-token')
+  async registerPushToken(@Body() body: { token: string }, @CurrentUser() user: AuthUser) {
+    await this.pushService.registerToken(user.id, body.token);
+    return { data: { success: true }, error: null };
+  }
 
   @Get()
   async getNotifications(
