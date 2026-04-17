@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "rsbuild dev",
     "build": "rsbuild build",
-    "preview": "rsbuild preview"
+    "preview": "rsbuild preview",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@smart-attendance/shared": "workspace:*",
@@ -19,6 +21,7 @@
     "tailwind-merge": "^2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.47",
     "@rsbuild/core": "^1",
     "@rsbuild/plugin-react": "^1",
     "tailwindcss": "^3",
