@@ -9,7 +9,7 @@ import { and, eq, gte, lt, lte, isNull, desc } from 'drizzle-orm';
 import { attendanceRecords, user, leaveRequests, specialDays } from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
 import type { DaySchedule } from '@smart-attendance/db';
-import { AttendanceStatus, CheckMethod, LeaveStatus, SpecialDayType } from '@smart-attendance/shared';
+import { AttendanceStatus, CheckMethod, LeaveStatus, LocationMethod, SpecialDayType } from '@smart-attendance/shared';
 import type {
   CheckInInput,
   CheckOutInput,
@@ -515,28 +515,47 @@ export class AttendanceService {
       latitude: number | null;
       longitude: number | null;
       geofenceRadius: number | null;
+      locationMethod?: LocationMethod | null;
     },
     input: { method: CheckMethod; wifiSsid?: string; latitude?: number; longitude?: number },
   ) {
-    if (input.method === CheckMethod.WIFI) {
+    const branchMethod = branch.locationMethod ?? LocationMethod.WIFI_ONLY;
+
+    // Enforce the branch's configured location method: reject requests that
+    // don't include the required signal(s).
+    const needsWifi =
+      branchMethod === LocationMethod.WIFI_ONLY || branchMethod === LocationMethod.BOTH;
+    const needsGps =
+      branchMethod === LocationMethod.GPS_ONLY || branchMethod === LocationMethod.BOTH;
+
+    // When the branch requires WiFi, the client MUST provide a matching SSID.
+    if (needsWifi) {
       const wifiConfigs = await this.branchesService.getWifiConfigs(branch.id);
-      const matched = wifiConfigs.some((cfg) => cfg.ssid === input.wifiSsid);
+      const matched = !!input.wifiSsid && wifiConfigs.some((cfg) => cfg.ssid === input.wifiSsid);
       if (!matched) {
         throw new ForbiddenException({
-          message: 'WiFi network not authorized for this branch.',
+          message: wifiConfigs.length === 0
+            ? 'Branch has no WiFi configs yet. Ask an admin to add one.'
+            : `WiFi network "${input.wifiSsid ?? 'none'}" is not authorised for this branch.`,
           error: 'WIFI_MISMATCH',
         });
       }
-    } else if (input.method === CheckMethod.GPS) {
+    }
+
+    if (needsGps) {
       if (
         input.latitude === undefined ||
-        input.longitude === undefined ||
-        branch.latitude === null ||
-        branch.longitude === null
+        input.longitude === undefined
       ) {
         throw new ForbiddenException({
           message: 'GPS coordinates required for GPS check-in.',
           error: 'GPS_MISSING',
+        });
+      }
+      if (branch.latitude === null || branch.longitude === null) {
+        throw new ForbiddenException({
+          message: 'Branch has no GPS coordinates configured. Ask an admin.',
+          error: 'BRANCH_GPS_MISSING',
         });
       }
 
@@ -550,7 +569,7 @@ export class AttendanceService {
       const radius = branch.geofenceRadius ?? 100;
       if (distance > radius) {
         throw new ForbiddenException({
-          message: `You are ${Math.round(distance)}m away from the branch (max ${radius}m).`,
+          message: `You are ${Math.round(distance)}m away from the branch (allowed ${radius}m).`,
           error: 'OUTSIDE_GEOFENCE',
         });
       }

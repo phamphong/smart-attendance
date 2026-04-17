@@ -201,22 +201,25 @@ export default function HomeScreen() {
   });
 
   // ── Action handlers ───────────────────────────────────────────────────────
+  // Collect BOTH signals when possible so the BE can validate whichever the
+  // branch requires (wifi_only / gps_only / both). `method` is informational
+  // here — the server enforces based on branch.locationMethod.
   async function buildLocationPayload(): Promise<
-    Pick<CheckInPayload, 'method' | 'wifiSsid' | 'latitude' | 'longitude'>
+    Pick<CheckInPayload, 'method' | 'wifiSsid' | 'wifiBssid' | 'latitude' | 'longitude'>
   > {
-    const wifi = await checkWifi();
-    if (wifi.ssid) {
-      return {
-        method: 'wifi',
-        wifiSsid: wifi.ssid,
-        ...(wifi.bssid ? { wifiBssid: wifi.bssid } : {}),
-      };
-    }
-    const gps = await checkGps();
+    const [wifi, gps] = await Promise.all([checkWifi(), checkGps()]);
+    const payload: Pick<
+      CheckInPayload,
+      'method' | 'wifiSsid' | 'wifiBssid' | 'latitude' | 'longitude'
+    > = { method: wifi.ssid ? 'wifi' : 'gps' };
+
+    if (wifi.ssid) payload.wifiSsid = wifi.ssid;
+    if (wifi.bssid) payload.wifiBssid = wifi.bssid;
     if (gps) {
-      return { method: 'gps', latitude: gps.latitude, longitude: gps.longitude };
+      payload.latitude = gps.latitude;
+      payload.longitude = gps.longitude;
     }
-    return { method: 'wifi' };
+    return payload;
   }
 
   async function handleCheckIn() {
