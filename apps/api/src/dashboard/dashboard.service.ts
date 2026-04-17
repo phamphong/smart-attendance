@@ -80,42 +80,51 @@ export class DashboardService {
       .from(attendanceRecords)
       .where(and(...conditions));
 
-    // Build date array for last N days
-    const dates: string[] = [];
-    const onTimeArr: number[] = [];
-    const lateArr: number[] = [];
-    const absentArr: number[] = [];
+    // Build one object per day: { date, present, late, absent, total }
+    // - present = people who checked in on time
+    // - late = people who checked in late
+    // - absent = people who didn't check in
+    // - total = present + late + absent (total expected employees for that day)
+    const trend: Array<{
+      date: string;
+      present: number;
+      late: number;
+      absent: number;
+      total: number;
+    }> = [];
 
     for (let i = 0; i < days; i++) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1 - i));
       const dateStr = this.toLocalDateString(d);
-      dates.push(dateStr);
 
-      const dayRecords = records.filter((r) => {
-        const rDate = this.toLocalDateString(r.checkInAt);
-        return rDate === dateStr;
-      });
+      const dayRecords = records.filter(
+        (r) => this.toLocalDateString(r.checkInAt) === dateStr,
+      );
 
-      let dayOnTime = 0;
-      let dayLate = 0;
-      let dayAbsent = 0;
+      let present = 0;
+      let late = 0;
+      let absent = 0;
 
       for (const r of dayRecords) {
         if (r.status === AttendanceStatus.ABSENT) {
-          dayAbsent++;
+          absent++;
         } else if (r.status === AttendanceStatus.LATE) {
-          dayLate++;
+          late++;
         } else {
-          dayOnTime++;
+          present++;
         }
       }
 
-      onTimeArr.push(dayOnTime);
-      lateArr.push(dayLate);
-      absentArr.push(dayAbsent);
+      trend.push({
+        date: dateStr,
+        present,
+        late,
+        absent,
+        total: present + late + absent,
+      });
     }
 
-    return { dates, onTime: onTimeArr, late: lateArr, absent: absentArr };
+    return trend;
   }
 
   // ─── Branch Comparison ────────────────────────────────────────────────────────

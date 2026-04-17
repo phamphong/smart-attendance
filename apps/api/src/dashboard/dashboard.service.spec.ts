@@ -277,33 +277,33 @@ describe('DashboardService', () => {
   // ─── getTrend ─────────────────────────────────────────────────────────────────
 
   describe('getTrend', () => {
-    it('should return arrays of length 7 for week period', async () => {
+    it('should return array of length 7 for week period', async () => {
       const db = buildExplicitDbMock([[]]);
       const service = buildService(db as never);
 
       const result = await service.getTrend(undefined, 'week');
 
-      expect(result.dates).toHaveLength(7);
-      expect(result.onTime).toHaveLength(7);
-      expect(result.late).toHaveLength(7);
-      expect(result.absent).toHaveLength(7);
+      expect(result).toHaveLength(7);
+      for (const point of result) {
+        expect(point).toHaveProperty('date');
+        expect(point).toHaveProperty('present');
+        expect(point).toHaveProperty('late');
+        expect(point).toHaveProperty('absent');
+        expect(point).toHaveProperty('total');
+      }
     });
 
-    it('should return arrays of length 30 for month period', async () => {
+    it('should return array of length 30 for month period', async () => {
       const db = buildExplicitDbMock([[]]);
       const service = buildService(db as never);
 
       const result = await service.getTrend(undefined, 'month');
 
-      expect(result.dates).toHaveLength(30);
-      expect(result.onTime).toHaveLength(30);
-      expect(result.late).toHaveLength(30);
-      expect(result.absent).toHaveLength(30);
+      expect(result).toHaveLength(30);
     });
 
     it('should correctly count statuses per day', async () => {
       const today = new Date();
-      // Use local date string to match service's toLocalDateString logic
       const year = today.getFullYear();
       const month = String(today.getMonth() + 1).padStart(2, '0');
       const day = String(today.getDate()).padStart(2, '0');
@@ -320,12 +320,12 @@ describe('DashboardService', () => {
 
       const result = await service.getTrend(undefined, 'week');
 
-      // Last element in array is today
-      const todayIdx = result.dates.indexOf(todayStr);
-      expect(todayIdx).toBeGreaterThanOrEqual(0);
-      expect(result.onTime[todayIdx]).toBe(1);
-      expect(result.late[todayIdx]).toBe(1);
-      expect(result.absent[todayIdx]).toBe(1);
+      const todayPoint = result.find((p) => p.date === todayStr);
+      expect(todayPoint).toBeDefined();
+      expect(todayPoint!.present).toBe(1);
+      expect(todayPoint!.late).toBe(1);
+      expect(todayPoint!.absent).toBe(1);
+      expect(todayPoint!.total).toBe(3);
     });
 
     it('should default to week period when period is not specified', async () => {
@@ -334,7 +334,7 @@ describe('DashboardService', () => {
 
       const result = await service.getTrend();
 
-      expect(result.dates).toHaveLength(7);
+      expect(result).toHaveLength(7);
     });
   });
 

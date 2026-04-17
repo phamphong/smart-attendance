@@ -25,7 +25,7 @@ export function TrendChart({ branchId }: TrendChartProps) {
     queryKey: ['dashboard-trend', period, branchId],
     queryFn: () => api.get(`/dashboard/trend?${params.toString()}`),
   });
-
+  console.log(data)
   const maxVal = data.length > 0 ? Math.max(...data.map((d) => d.total || 1)) : 1;
 
   const formatDate = (dateStr: string) => {

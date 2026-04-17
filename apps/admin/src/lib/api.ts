@@ -12,7 +12,7 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
 
   const json = await res.json();
   if (!res.ok) throw new Error(json.error?.message || 'Request failed');
-  return json.data;
+  return json;
 }
 
 export const api = {
