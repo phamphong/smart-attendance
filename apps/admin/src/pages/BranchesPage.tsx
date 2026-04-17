@@ -35,7 +35,7 @@ interface Branch {
   latitude?: number;
   longitude?: number;
   geofenceRadius?: number;
-  locationMethod: 'gps' | 'wifi' | 'both';
+  locationMethod: 'wifi_only' | 'gps_only' | 'both';
   employeeCount?: number;
   wifiConfigs?: WifiConfig[];
   workSchedule?: Record<string, WorkScheduleDay>;
@@ -49,7 +49,7 @@ const defaultForm = {
   latitude: '',
   longitude: '',
   geofenceRadius: '100',
-  locationMethod: 'gps' as Branch['locationMethod'],
+  locationMethod: 'wifi_only' as Branch['locationMethod'],
 };
 
 const defaultSchedule = Object.fromEntries(

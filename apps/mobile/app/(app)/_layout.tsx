@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '@/lib/api';
@@ -15,7 +14,7 @@ function BellButton() {
   const { data } = useQuery<number>({
     queryKey: ['notifications-unread-count'],
     queryFn: () => api.get<number>('/api/notifications/unread-count'),
-    refetchInterval: 60_000, // poll every minute
+    refetchInterval: 60_000,
   });
 
   const count = data ?? 0;
@@ -42,10 +41,8 @@ export default function AppLayout() {
       screenOptions={{
         tabBarActiveTintColor: '#2563EB',
         tabBarInactiveTintColor: '#9CA3AF',
-        tabBarStyle: { paddingBottom: 4 },
         headerStyle: { backgroundColor: '#1E3A5F' },
         headerTintColor: '#FFFFFF',
-        headerTitleStyle: { fontWeight: '700' },
         headerRight: () => <BellButton />,
       }}
     >
@@ -88,8 +85,7 @@ export default function AppLayout() {
         name="notifications"
         options={{
           title: 'Notifications',
-          href: null, // hide from tab bar — accessed via header bell
-          headerRight: undefined, // no bell on the notifications screen itself
+          href: null,
         }}
       />
     </Tabs>
@@ -117,6 +113,6 @@ const styles = StyleSheet.create({
   badgeText: {
     color: '#FFFFFF',
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: 'bold',
   },
 });
