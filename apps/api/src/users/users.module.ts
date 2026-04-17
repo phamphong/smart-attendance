@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common';
+import { UsersService } from './users.service';
+import { UsersController } from './users.controller';
+import { DatabaseModule } from '../database/database.module';
+import { DevicesModule } from '../devices/devices.module';
+
+@Module({
+  imports: [DatabaseModule, DevicesModule],
+  controllers: [UsersController],
+  providers: [UsersService],
+  exports: [UsersService],
+})
+export class UsersModule {}
