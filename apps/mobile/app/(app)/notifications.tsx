@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, ClipboardList, Flame } from 'lucide-react-native';
 import React, { useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -34,18 +34,19 @@ interface AppNotification {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const TYPE_ICONS: Record<NotificationType, string> = {
-  checkin_reminder: '🔔',
-  checkout_reminder: '⏰',
-  late_alert: '⚠️',
-  leave_status: '📋',
-  overtime: '⏱',
-  streak_milestone: '🔥',
-  report: '📊',
-};
-
-function typeIcon(type: NotificationType): string {
-  return TYPE_ICONS[type] ?? '🔔';
+function TypeIcon({ type }: { type: NotificationType }) {
+  const props = { size: 20, color: '#6B7280' };
+  switch (type) {
+    case 'checkin_reminder':
+    case 'checkout_reminder':
+      return <Bell {...props} />;
+    case 'leave_status':
+      return <ClipboardList {...props} />;
+    case 'streak_milestone':
+      return <Flame {...props} color="#F59E0B" />;
+    default:
+      return <Bell {...props} />;
+  }
 }
 
 function timeAgo(iso: string): string {
@@ -70,27 +71,30 @@ function NotificationItem({
 }) {
   return (
     <TouchableOpacity
-      style={[styles.item, !item.isRead && styles.itemUnread]}
+      className={`flex-row items-center py-3.5 px-4 ${item.isRead ? 'bg-white' : 'bg-[#F0F7FF]'}`}
       onPress={() => onPress(item.id)}
       activeOpacity={0.75}
     >
-      <View style={styles.iconContainer}>
-        <Text style={styles.icon}>{typeIcon(item.type)}</Text>
+      <View className="w-11 h-11 rounded-full bg-gray-100 justify-center items-center mr-3">
+        <TypeIcon type={item.type} />
       </View>
 
-      <View style={styles.itemBody}>
-        <View style={styles.itemHeader}>
-          <Text style={[styles.itemTitle, !item.isRead && styles.itemTitleUnread]} numberOfLines={1}>
+      <View className="flex-1">
+        <View className="flex-row justify-between items-center mb-0.5">
+          <Text
+            className={`text-sm flex-1 mr-2 ${item.isRead ? 'font-medium text-gray-700' : 'font-bold text-gray-900'}`}
+            numberOfLines={1}
+          >
             {item.title}
           </Text>
-          <Text style={styles.itemTime}>{timeAgo(item.createdAt)}</Text>
+          <Text className="text-[11px] text-gray-400 shrink-0">{timeAgo(item.createdAt)}</Text>
         </View>
-        <Text style={styles.itemText} numberOfLines={2}>
+        <Text className="text-sm text-gray-500 leading-[18px]" numberOfLines={2}>
           {item.body}
         </Text>
       </View>
 
-      {!item.isRead && <View style={styles.unreadDot} />}
+      {!item.isRead && <View className="w-2 h-2 rounded-full bg-blue-500 ml-2" />}
     </TouchableOpacity>
   );
 }
@@ -134,17 +138,17 @@ export default function NotificationsScreen() {
   const unreadCount = notifications?.filter((n) => !n.isRead).length ?? 0;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
       {unreadCount > 0 && (
-        <View style={styles.unreadBanner}>
-          <Text style={styles.unreadBannerText}>
+        <View className="bg-blue-50 py-2 px-4 border-b border-[#BFDBFE]">
+          <Text className="text-xs text-blue-700 font-medium text-center">
             {unreadCount} unread notification{unreadCount !== 1 ? 's' : ''} — tap to mark read
           </Text>
         </View>
       )}
 
       {isLoading ? (
-        <View style={styles.center}>
+        <View className="flex-1 justify-center items-center">
           <ActivityIndicator size="large" color="#2563EB" />
         </View>
       ) : (
@@ -156,8 +160,8 @@ export default function NotificationsScreen() {
           )}
           contentContainerStyle={
             (notifications?.length ?? 0) === 0
-              ? styles.emptyContainer
-              : styles.listContent
+              ? { flex: 1 }
+              : { paddingVertical: 8 }
           }
           refreshControl={
             <RefreshControl
@@ -167,101 +171,17 @@ export default function NotificationsScreen() {
             />
           }
           ListEmptyComponent={
-            <View style={styles.emptyInner}>
-              <Text style={styles.emptyIcon}>🔔</Text>
-              <Text style={styles.emptyTitle}>All caught up!</Text>
-              <Text style={styles.emptySubtitle}>No notifications yet.</Text>
+            <View className="flex-1 justify-center items-center pt-[100px]">
+              <Bell size={48} color="#D1D5DB" />
+              <Text className="text-lg font-bold text-gray-900 mt-3 mb-1">All caught up!</Text>
+              <Text className="text-sm text-gray-500">No notifications yet.</Text>
             </View>
           }
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          ItemSeparatorComponent={() => (
+            <View className="h-px bg-gray-200" style={{ marginLeft: 72 }} />
+          )}
         />
       )}
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-
-  unreadBanner: {
-    backgroundColor: '#EFF6FF',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#BFDBFE',
-  },
-  unreadBannerText: {
-    fontSize: 12,
-    color: '#1D4ED8',
-    fontWeight: '500',
-    textAlign: 'center',
-  },
-
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  listContent: { paddingVertical: 8 },
-  emptyContainer: { flex: 1 },
-  emptyInner: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 100,
-  },
-  emptyIcon: { fontSize: 48, marginBottom: 12 },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 4,
-  },
-  emptySubtitle: { fontSize: 14, color: '#6B7280' },
-
-  separator: { height: 1, backgroundColor: '#E5E7EB', marginLeft: 72 },
-
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-  },
-  itemUnread: { backgroundColor: '#F0F7FF' },
-
-  iconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F3F4F6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  icon: { fontSize: 20 },
-
-  itemBody: { flex: 1 },
-  itemHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 3,
-  },
-  itemTitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#374151',
-    flex: 1,
-    marginRight: 8,
-  },
-  itemTitleUnread: { fontWeight: '700', color: '#111827' },
-  itemTime: { fontSize: 11, color: '#9CA3AF', flexShrink: 0 },
-  itemText: { fontSize: 13, color: '#6B7280', lineHeight: 18 },
-
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#2563EB',
-    marginLeft: 8,
-  },
-});

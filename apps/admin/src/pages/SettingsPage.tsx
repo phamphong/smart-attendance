@@ -7,11 +7,47 @@ import { Bell, Mail, Smartphone, MessageSquare, Slack, Send } from 'lucide-react
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface NotificationPreferences {
-  push: boolean;
-  inApp: boolean;
-  email: boolean;
+type NotificationType =
+  | 'checkin_reminder'
+  | 'checkout_reminder'
+  | 'late_alert'
+  | 'leave_status'
+  | 'overtime'
+  | 'streak_milestone'
+  | 'report';
+
+type ChannelKey = 'pushEnabled' | 'inAppEnabled' | 'emailEnabled';
+
+interface PreferenceRow {
+  id: string;
+  userId: string;
+  notificationType: NotificationType;
+  pushEnabled: boolean;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
+
+const NOTIFICATION_LABELS: Record<NotificationType, string> = {
+  checkin_reminder: 'Check-in Reminder',
+  checkout_reminder: 'Check-out Reminder',
+  late_alert: 'Late Alert',
+  leave_status: 'Leave Status',
+  overtime: 'Overtime',
+  streak_milestone: 'Streak Milestone',
+  report: 'Report',
+};
+
+const CHANNEL_META: Array<{
+  key: ChannelKey;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { key: 'pushEnabled', label: 'Push', icon: <Smartphone className="h-4 w-4 text-blue-500" /> },
+  { key: 'inAppEnabled', label: 'In-App', icon: <Bell className="h-4 w-4 text-purple-500" /> },
+  { key: 'emailEnabled', label: 'Email', icon: <Mail className="h-4 w-4 text-green-500" /> },
+];
 
 // ─── Toggle Switch ────────────────────────────────────────────────────────────
 
@@ -49,62 +85,51 @@ function Toggle({
 function NotificationPreferencesSection() {
   const qc = useQueryClient();
 
-  const { data: prefs, isLoading } = useQuery<NotificationPreferences>({
+  // BE returns an array of per-type PreferenceRow; one row per NotificationType.
+  const { data: rows = [], isLoading } = useQuery<PreferenceRow[]>({
     queryKey: ['notification-preferences'],
     queryFn: () => api.get('/notifications/preferences'),
   });
 
+  const rowByType = React.useMemo(() => {
+    const map = new Map<NotificationType, PreferenceRow>();
+    for (const row of rows) map.set(row.notificationType, row);
+    return map;
+  }, [rows]);
+
+  // PATCH takes one type at a time: { type, pushEnabled?, inAppEnabled?, emailEnabled? }
   const updateMutation = useMutation({
-    mutationFn: (patch: Partial<NotificationPreferences>) =>
-      api.patch<NotificationPreferences>('/notifications/preferences', patch),
-    onMutate: async (patch) => {
+    mutationFn: (body: { type: NotificationType } & Partial<Record<ChannelKey, boolean>>) =>
+      api.patch('/notifications/preferences', body),
+    onMutate: async (body) => {
       await qc.cancelQueries({ queryKey: ['notification-preferences'] });
-      const prev = qc.getQueryData<NotificationPreferences>(['notification-preferences']);
-      qc.setQueryData<NotificationPreferences>(['notification-preferences'], (old) =>
-        old ? { ...old, ...patch } : old,
+      const prev = qc.getQueryData<PreferenceRow[]>(['notification-preferences']) ?? [];
+      qc.setQueryData<PreferenceRow[]>(
+        ['notification-preferences'],
+        prev.map((r) => (r.notificationType === body.type ? { ...r, ...body } : r)),
       );
       return { prev };
     },
-    onError: (_err, _patch, ctx) => {
-      if (ctx?.prev) {
-        qc.setQueryData(['notification-preferences'], ctx.prev);
-      }
+    onError: (_err, _body, ctx) => {
+      if (ctx?.prev) qc.setQueryData(['notification-preferences'], ctx.prev);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['notification-preferences'] }),
   });
 
-  const toggle = (key: keyof NotificationPreferences) => {
-    if (!prefs) return;
-    updateMutation.mutate({ [key]: !prefs[key] });
+  const toggle = (type: NotificationType, channel: ChannelKey) => {
+    const row = rowByType.get(type);
+    if (!row) return;
+    updateMutation.mutate({ type, [channel]: !row[channel] } as {
+      type: NotificationType;
+    } & Partial<Record<ChannelKey, boolean>>);
   };
-
-  const channels: { key: keyof NotificationPreferences; label: string; description: string; icon: React.ReactNode }[] = [
-    {
-      key: 'push',
-      label: 'Push Notifications',
-      description: 'Receive push notifications on your device for important updates.',
-      icon: <Smartphone className="h-5 w-5 text-blue-500" />,
-    },
-    {
-      key: 'inApp',
-      label: 'In-App Notifications',
-      description: 'Show notifications inside the admin portal.',
-      icon: <Bell className="h-5 w-5 text-purple-500" />,
-    },
-    {
-      key: 'email',
-      label: 'Email Notifications',
-      description: 'Send notifications to your registered email address.',
-      icon: <Mail className="h-5 w-5 text-green-500" />,
-    },
-  ];
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base font-semibold">Notification Preferences</CardTitle>
         <p className="text-sm text-gray-500 mt-0.5">
-          Choose how you want to be notified about attendance events and reports.
+          Configure which channels deliver each notification type.
         </p>
       </CardHeader>
       <CardContent>
@@ -115,24 +140,37 @@ function NotificationPreferencesSection() {
             ))}
           </div>
         ) : (
-          <div className="divide-y divide-gray-100">
-            {channels.map((ch) => (
-              <div key={ch.key} className="flex items-center justify-between py-4 first:pt-0 last:pb-0">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5">{ch.icon}</span>
-                  <div>
-                    <p className="text-sm font-medium text-gray-800">{ch.label}</p>
-                    <p className="text-xs text-gray-500 mt-0.5">{ch.description}</p>
-                  </div>
+          <>
+            <div className="grid grid-cols-[1fr,auto,auto,auto] gap-3 items-center pb-2 mb-2 border-b border-gray-100">
+              <div />
+              {CHANNEL_META.map((c) => (
+                <div key={c.key} className="flex flex-col items-center gap-1 min-w-[64px]">
+                  {c.icon}
+                  <span className="text-xs text-gray-500">{c.label}</span>
                 </div>
-                <Toggle
-                  checked={prefs?.[ch.key] ?? false}
-                  onChange={() => toggle(ch.key)}
-                  disabled={updateMutation.isPending}
-                />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            {(Object.keys(NOTIFICATION_LABELS) as NotificationType[]).map((type) => {
+              const row = rowByType.get(type);
+              return (
+                <div
+                  key={type}
+                  className="grid grid-cols-[1fr,auto,auto,auto] gap-3 items-center py-3 border-b border-gray-100 last:border-b-0"
+                >
+                  <span className="text-sm text-gray-800">{NOTIFICATION_LABELS[type]}</span>
+                  {CHANNEL_META.map((c) => (
+                    <div key={c.key} className="flex justify-center min-w-[64px]">
+                      <Toggle
+                        checked={row?.[c.key] ?? false}
+                        onChange={() => toggle(type, c.key)}
+                        disabled={updateMutation.isPending}
+                      />
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </>
         )}
         {updateMutation.isError && (
           <p className="text-sm text-red-500 mt-3">

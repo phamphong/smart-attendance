@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -17,26 +17,43 @@ import { useLocationCheck } from '@/hooks/useLocationCheck';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type AttendanceStatusType = 'on_time' | 'late' | 'not_checked_in';
+type AttendanceStatusType = 'on_time' | 'late' | 'early_leave' | 'absent';
+type DisplayStatus = AttendanceStatusType | 'not_checked_in';
 
 interface TodayAttendance {
-  checkedIn: boolean;
-  checkInTime: string | null;
-  checkOutTime: string | null;
-  totalMinutes: number | null;
+  id: string;
+  userId: string;
+  branchId: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  checkInMethod: 'wifi' | 'gps';
+  checkOutMethod: 'wifi' | 'gps' | null;
   status: AttendanceStatusType;
-  branchId?: string;
-  scheduledStart?: string; // e.g. "09:00"
-  scheduledEnd?: string;   // e.g. "18:00"
+  isManual: boolean;
+  manualReason: string | null;
 }
 
 interface CheckInPayload {
-  branchId?: string;
+  branchId: string;
   method: 'wifi' | 'gps';
   deviceFingerprint: string;
   wifiSsid?: string;
+  wifiBssid?: string;
   latitude?: number;
   longitude?: number;
+}
+
+function totalMinutes(r: TodayAttendance | null | undefined): number | null {
+  if (!r?.checkOutAt) return null;
+  return Math.round(
+    (new Date(r.checkOutAt).getTime() - new Date(r.checkInAt).getTime()) /
+      60000,
+  );
+}
+
+function displayStatus(r: TodayAttendance | null | undefined): DisplayStatus {
+  if (!r) return 'not_checked_in';
+  return r.status;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -60,11 +77,21 @@ function formatDuration(minutes: number | null): string {
   return `${h}h ${m}m`;
 }
 
-function statusLabel(status: AttendanceStatusType): string {
+function statusLabel(status: DisplayStatus): string {
   switch (status) {
-    case 'on_time': return 'On Time';
-    case 'late':    return 'Late';
-    default:        return 'Not Checked In';
+    case 'on_time':         return 'On Time';
+    case 'late':            return 'Late';
+    case 'early_leave':     return 'Early Leave';
+    case 'absent':          return 'Absent';
+    case 'not_checked_in':  return 'Not Checked In';
+  }
+}
+
+function statusBadgeClassName(status: DisplayStatus): string {
+  switch (status) {
+    case 'on_time':   return 'bg-green-100';
+    case 'late':      return 'bg-yellow-100';
+    default:          return 'bg-red-100';
   }
 }
 
@@ -77,6 +104,7 @@ export default function HomeScreen() {
 
   const [locationInfo, setLocationInfo] = useState<{
     ssid: string | null;
+    bssid: string | null;
     latitude: number | null;
     longitude: number | null;
     isMock: boolean;
@@ -84,6 +112,7 @@ export default function HomeScreen() {
     autoAvailable: boolean;
   }>({
     ssid: null,
+    bssid: null,
     latitude: null,
     longitude: null,
     isMock: false,
@@ -96,28 +125,33 @@ export default function HomeScreen() {
     data: today,
     isLoading,
     refetch,
-  } = useQuery<TodayAttendance>({
+  } = useQuery<TodayAttendance | null>({
     queryKey: ['attendance-today'],
-    queryFn: () => api.get<TodayAttendance>('/api/attendance/today'),
+    queryFn: () => api.get<TodayAttendance | null>('/api/attendance/today'),
   });
+
+  const checkedIn = !!today;
+  const branchIdForCheckIn =
+    today?.branchId ??
+    (user as unknown as { branchId?: string | null })?.branchId ??
+    undefined;
 
   // ── Location check on mount (only if not yet checked in) ─────────────────
   useEffect(() => {
-    if (today?.checkedIn) return;
+    if (checkedIn) return;
     (async () => {
       try {
-        // Prefer WiFi check first
         const wifi = await checkWifi();
         if (wifi.ssid) {
           setLocationInfo(prev => ({
             ...prev,
             ssid: wifi.ssid,
+            bssid: wifi.bssid,
             method: 'wifi',
             autoAvailable: true,
           }));
           return;
         }
-        // Fall back to GPS
         const gps = await checkGps();
         if (gps) {
           setLocationInfo(prev => ({
@@ -134,7 +168,7 @@ export default function HomeScreen() {
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today?.checkedIn]);
+  }, [checkedIn]);
 
   // ── Check-in mutation ─────────────────────────────────────────────────────
   const checkInMutation = useMutation({
@@ -167,29 +201,42 @@ export default function HomeScreen() {
   });
 
   // ── Action handlers ───────────────────────────────────────────────────────
+  // Collect BOTH signals when possible so the BE can validate whichever the
+  // branch requires (wifi_only / gps_only / both). `method` is informational
+  // here — the server enforces based on branch.locationMethod.
   async function buildLocationPayload(): Promise<
-    Pick<CheckInPayload, 'method' | 'wifiSsid' | 'latitude' | 'longitude'>
+    Pick<CheckInPayload, 'method' | 'wifiSsid' | 'wifiBssid' | 'latitude' | 'longitude'>
   > {
-    // Re-check live location at the moment of action
-    const wifi = await checkWifi();
-    if (wifi.ssid) {
-      return { method: 'wifi', wifiSsid: wifi.ssid };
-    }
-    const gps = await checkGps();
+    const [wifi, gps] = await Promise.all([checkWifi(), checkGps()]);
+    const payload: Pick<
+      CheckInPayload,
+      'method' | 'wifiSsid' | 'wifiBssid' | 'latitude' | 'longitude'
+    > = { method: wifi.ssid ? 'wifi' : 'gps' };
+
+    if (wifi.ssid) payload.wifiSsid = wifi.ssid;
+    if (wifi.bssid) payload.wifiBssid = wifi.bssid;
     if (gps) {
-      return { method: 'gps', latitude: gps.latitude, longitude: gps.longitude };
+      payload.latitude = gps.latitude;
+      payload.longitude = gps.longitude;
     }
-    // No location available — default to wifi with no SSID
-    return { method: 'wifi' };
+    return payload;
   }
 
   async function handleCheckIn() {
+    if (!branchIdForCheckIn) {
+      Alert.alert('Error', 'You are not assigned to a branch yet. Contact admin.');
+      return;
+    }
     const locPayload = await buildLocationPayload();
-    checkInMutation.mutate({
-      branchId: today?.branchId,
+    const payload = {
+      branchId: branchIdForCheckIn,
       deviceFingerprint: getDeviceFingerprint(),
       ...locPayload,
-    });
+    };
+    if (__DEV__) {
+      console.log('[check-in] payload:', JSON.stringify(payload, null, 2));
+    }
+    checkInMutation.mutate(payload);
   }
 
   async function handleCheckOut() {
@@ -202,11 +249,11 @@ export default function HomeScreen() {
 
   // ── Derived state ─────────────────────────────────────────────────────────
   const isActionLoading = checkInMutation.isPending || checkOutMutation.isPending;
-  const checkedIn = today?.checkedIn ?? false;
-  const checkedOut = Boolean(today?.checkOutTime);
+  const checkedOut = Boolean(today?.checkOutAt);
   const notCheckedIn = !checkedIn;
   const showCheckIn = notCheckedIn;
   const showCheckOut = checkedIn && !checkedOut;
+  const status = displayStatus(today);
 
   // ── Date string ───────────────────────────────────────────────────────────
   const dateStr = new Date().toLocaleDateString('en-US', {
@@ -216,53 +263,51 @@ export default function HomeScreen() {
     day: 'numeric',
   });
 
-  // ── Status badge style ────────────────────────────────────────────────────
-  const badgeStyle =
-    today?.status === 'on_time'
-      ? styles.badgeOnTime
-      : today?.status === 'late'
-      ? styles.badgeLate
-      : styles.badgeNotIn;
-
   // ─────────────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
+      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
 
-        {/* ── Status Header ─────────────────────────────────────────── */}
-        <Text style={styles.greeting}>
+        {/* ── Status Header ─────────────────────────────────────── */}
+        <Text className="text-2xl font-bold mb-1" style={{ color: '#1E3A5F' }}>
           {getGreeting(user?.name ?? 'there')}
         </Text>
-        <Text style={styles.date}>{dateStr}</Text>
+        <Text className="text-xs text-gray-500 mb-6">{dateStr}</Text>
 
         {/* ── Today's Status Card ───────────────────────────────────── */}
-        <View style={styles.card}>
+        <View className="bg-white rounded-2xl p-6 mb-4 shadow-sm">
           {isLoading ? (
             <ActivityIndicator color="#2563EB" />
           ) : (
             <>
-              <Text style={styles.cardTitle}>Today's Status</Text>
+              <Text className="text-xs font-semibold text-gray-400 uppercase tracking-widest text-center mb-3.5">
+                Today's Status
+              </Text>
 
-              <View style={[styles.statusBadge, badgeStyle]}>
-                <Text style={styles.statusBadgeText}>
-                  {statusLabel(today?.status ?? 'not_checked_in')}
-                </Text>
+              <View className={`self-center px-5 py-1.5 rounded-full mb-5 ${statusBadgeClassName(status)}`}>
+                <Text className="text-sm font-semibold text-gray-900">{statusLabel(status)}</Text>
               </View>
 
-              <View style={styles.timeRow}>
-                <View style={styles.timeItem}>
-                  <Text style={styles.timeLabel}>Check In</Text>
-                  <Text style={styles.timeValue}>{formatTime(today?.checkInTime ?? null)}</Text>
+              <View className="flex-row justify-around items-center">
+                <View className="items-center flex-1">
+                  <Text className="text-xs text-gray-400 mb-1">Check In</Text>
+                  <Text className="text-base font-semibold text-gray-800">
+                    {formatTime(today?.checkInAt ?? null)}
+                  </Text>
                 </View>
-                <View style={styles.timeDivider} />
-                <View style={styles.timeItem}>
-                  <Text style={styles.timeLabel}>Check Out</Text>
-                  <Text style={styles.timeValue}>{formatTime(today?.checkOutTime ?? null)}</Text>
+                <View className="w-px h-8 bg-gray-200" />
+                <View className="items-center flex-1">
+                  <Text className="text-xs text-gray-400 mb-1">Check Out</Text>
+                  <Text className="text-base font-semibold text-gray-800">
+                    {formatTime(today?.checkOutAt ?? null)}
+                  </Text>
                 </View>
-                <View style={styles.timeDivider} />
-                <View style={styles.timeItem}>
-                  <Text style={styles.timeLabel}>Total</Text>
-                  <Text style={styles.timeValue}>{formatDuration(today?.totalMinutes ?? null)}</Text>
+                <View className="w-px h-8 bg-gray-200" />
+                <View className="items-center flex-1">
+                  <Text className="text-xs text-gray-400 mb-1">Total</Text>
+                  <Text className="text-base font-semibold text-gray-800">
+                    {formatDuration(totalMinutes(today))}
+                  </Text>
                 </View>
               </View>
             </>
@@ -271,22 +316,25 @@ export default function HomeScreen() {
 
         {/* ── Auto Check-in Banner ──────────────────────────────────── */}
         {notCheckedIn && locationInfo.autoAvailable && !isLoading && (
-          <View style={styles.autoBanner}>
-            <View style={styles.autoBannerTextGroup}>
-              <Text style={styles.autoBannerTitle}>Auto check-in available</Text>
-              <Text style={styles.autoBannerSub}>
+          <View className="flex-row items-center bg-blue-50 rounded-xl p-4 mb-4 border border-blue-200">
+            <View className="flex-1 mr-3">
+              <Text className="text-sm font-semibold text-blue-700 mb-0.5">
+                Auto check-in available
+              </Text>
+              <Text className="text-xs text-blue-500">
                 {locationInfo.method === 'wifi'
                   ? `WiFi: ${locationInfo.ssid}`
                   : `GPS: ${locationInfo.latitude?.toFixed(4)}, ${locationInfo.longitude?.toFixed(4)}`}
               </Text>
               {locationInfo.isMock && (
-                <Text style={styles.mockWarning}>
-                  ⚠ Mock location detected
-                </Text>
+                <View className="flex-row items-center gap-1 mt-1">
+                  <AlertTriangle size={11} color="#DC2626" />
+                  <Text className="text-xs text-red-600 font-medium">Mock location detected</Text>
+                </View>
               )}
             </View>
             <TouchableOpacity
-              style={styles.autoBannerBtn}
+              className="bg-blue-600 rounded-xl px-4 py-2.5 items-center min-w-[80px]"
               onPress={handleCheckIn}
               disabled={isActionLoading}
               activeOpacity={0.8}
@@ -294,7 +342,7 @@ export default function HomeScreen() {
               {isActionLoading ? (
                 <ActivityIndicator color="#fff" size="small" />
               ) : (
-                <Text style={styles.autoBannerBtnText}>Confirm</Text>
+                <Text className="text-white text-sm font-semibold">Confirm</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -303,11 +351,10 @@ export default function HomeScreen() {
         {/* ── Manual Check-in / Check-out Button ───────────────────── */}
         {!isLoading && (showCheckIn || showCheckOut) && (
           <TouchableOpacity
-            style={[
-              styles.mainBtn,
-              showCheckIn ? styles.mainBtnCheckIn : styles.mainBtnCheckOut,
-              isActionLoading && styles.mainBtnDisabled,
-            ]}
+            className={`rounded-2xl py-5 items-center mb-4 shadow-md ${
+              showCheckIn ? 'bg-green-600' : 'bg-orange-600'
+            }`}
+            style={isActionLoading ? { opacity: 0.5 } : undefined}
             onPress={showCheckIn ? handleCheckIn : handleCheckOut}
             disabled={isActionLoading}
             activeOpacity={0.85}
@@ -315,44 +362,23 @@ export default function HomeScreen() {
             {isActionLoading ? (
               <ActivityIndicator color="#fff" size="large" />
             ) : (
-              <Text style={styles.mainBtnText}>
+              <Text className="text-white text-lg font-bold tracking-wide">
                 {showCheckIn ? 'Check In' : 'Check Out'}
               </Text>
             )}
           </TouchableOpacity>
         )}
 
-        {/* ── Work Schedule ─────────────────────────────────────────── */}
-        {(today?.scheduledStart || today?.scheduledEnd) && (
-          <View style={styles.scheduleCard}>
-            <Text style={styles.scheduleTitle}>Today's Schedule</Text>
-            <View style={styles.scheduleRow}>
-              {today?.scheduledStart ? (
-                <View style={styles.scheduleItem}>
-                  <Text style={styles.scheduleLabel}>Start</Text>
-                  <Text style={styles.scheduleValue}>{today.scheduledStart}</Text>
-                </View>
-              ) : null}
-              {today?.scheduledEnd ? (
-                <View style={styles.scheduleItem}>
-                  <Text style={styles.scheduleLabel}>End</Text>
-                  <Text style={styles.scheduleValue}>{today.scheduledEnd}</Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
-        )}
-
         {/* ── Anti-fraud location indicator ─────────────────────────── */}
         {(locationInfo.ssid || locationInfo.latitude !== null) && (
-          <View style={styles.locationIndicator}>
-            <Text style={styles.locationIndicatorText}>
+          <View className="bg-gray-50 rounded-lg p-2.5 border border-gray-200">
+            <Text className="text-xs text-gray-500 text-center">
               {locationInfo.method === 'wifi'
                 ? `WiFi: ${locationInfo.ssid}`
                 : `GPS: ${locationInfo.latitude?.toFixed(5)}, ${locationInfo.longitude?.toFixed(5)}`}
             </Text>
             {locationInfo.isMock && (
-              <Text style={styles.locationMockWarning}>
+              <Text className="text-xs text-red-600 text-center mt-1 font-medium">
                 Mock location detected — check may be flagged
               </Text>
             )}
@@ -363,167 +389,3 @@ export default function HomeScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-  container: { padding: 20, paddingBottom: 40 },
-
-  // Header
-  greeting: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#1E3A5F',
-    marginBottom: 4,
-  },
-  date: {
-    fontSize: 13,
-    color: '#6B7280',
-    marginBottom: 24,
-  },
-
-  // Today's card
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  cardTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 14,
-    textAlign: 'center',
-  },
-  statusBadge: {
-    alignSelf: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginBottom: 20,
-  },
-  badgeOnTime: { backgroundColor: '#DCFCE7' },
-  badgeLate:   { backgroundColor: '#FEF3C7' },
-  badgeNotIn:  { backgroundColor: '#FEE2E2' },
-  statusBadgeText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#111827',
-  },
-  timeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-  timeItem: { alignItems: 'center', flex: 1 },
-  timeDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: '#E5E7EB',
-  },
-  timeLabel: { fontSize: 11, color: '#9CA3AF', marginBottom: 4 },
-  timeValue: { fontSize: 15, fontWeight: '600', color: '#1F2937' },
-
-  // Auto check-in banner
-  autoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  autoBannerTextGroup: { flex: 1, marginRight: 12 },
-  autoBannerTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1D4ED8',
-    marginBottom: 2,
-  },
-  autoBannerSub: { fontSize: 12, color: '#3B82F6' },
-  mockWarning: { fontSize: 11, color: '#DC2626', marginTop: 4, fontWeight: '500' },
-  autoBannerBtn: {
-    backgroundColor: '#2563EB',
-    borderRadius: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    minWidth: 80,
-    alignItems: 'center',
-  },
-  autoBannerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-
-  // Main action button
-  mainBtn: {
-    borderRadius: 16,
-    paddingVertical: 20,
-    alignItems: 'center',
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  mainBtnCheckIn:  { backgroundColor: '#16A34A' },
-  mainBtnCheckOut: { backgroundColor: '#EA580C' },
-  mainBtnDisabled: { opacity: 0.5 },
-  mainBtnText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontWeight: '700',
-    letterSpacing: 0.3,
-  },
-
-  // Work schedule card
-  scheduleCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  scheduleTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 12,
-  },
-  scheduleRow: { flexDirection: 'row', gap: 24 },
-  scheduleItem: {},
-  scheduleLabel: { fontSize: 11, color: '#9CA3AF', marginBottom: 2 },
-  scheduleValue: { fontSize: 16, fontWeight: '600', color: '#1F2937' },
-
-  // Location indicator
-  locationIndicator: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  locationIndicatorText: { fontSize: 11, color: '#6B7280', textAlign: 'center' },
-  locationMockWarning: {
-    fontSize: 11,
-    color: '#DC2626',
-    textAlign: 'center',
-    marginTop: 4,
-    fontWeight: '500',
-  },
-});

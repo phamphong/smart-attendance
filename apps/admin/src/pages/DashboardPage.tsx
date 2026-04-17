@@ -49,10 +49,50 @@ function ManagerDashboard({ branchId }: { branchId: string }) {
     queryFn: () => api.get(`/dashboard/today-summary?${params.toString()}`),
   });
 
-  const { data: employees = [], isLoading: empLoading } = useQuery<TodayEmployee[]>({
-    queryKey: ['dashboard-today-employees', branchId],
-    queryFn: () => api.get(`/dashboard/today-employees?${params.toString()}`),
+  // Today's employees list: pull today's attendance and the branch's users,
+  // then merge so we can display names alongside check-in times.
+  const today = new Date().toISOString().split('T')[0];
+
+  const { data: records = [], isLoading: recLoading } = useQuery<
+    Array<{
+      userId: string;
+      checkInAt: string;
+      status: 'on_time' | 'late' | 'early_leave' | 'absent';
+    }>
+  >({
+    queryKey: ['attendance-today', branchId, today],
+    queryFn: () =>
+      api.get(`/attendance?date=${today}&branchId=${branchId}`),
   });
+
+  const { data: users = [], isLoading: usersLoading } = useQuery<
+    Array<{ id: string; name: string }>
+  >({
+    queryKey: ['users-by-branch', branchId],
+    queryFn: () => api.get(`/users?branchId=${branchId}`),
+  });
+
+  const empLoading = recLoading || usersLoading;
+
+  const employees: TodayEmployee[] = React.useMemo(() => {
+    const userMap = new Map(users.map((u) => [u.id, u.name]));
+    return records.map((r) => ({
+      userId: r.userId,
+      name: userMap.get(r.userId) ?? r.userId,
+      checkInTime: r.checkInAt
+        ? new Date(r.checkInAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : undefined,
+      status:
+        r.status === 'on_time' || r.status === 'early_leave'
+          ? 'present'
+          : r.status === 'late'
+            ? 'late'
+            : 'absent',
+    }));
+  }, [records, users]);
 
   return (
     <div className="space-y-6">

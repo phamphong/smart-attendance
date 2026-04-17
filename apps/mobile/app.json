@@ -4,9 +4,31 @@
     "slug": "smart-attendance",
     "version": "1.0.0",
     "scheme": "smart-attendance",
-    "platforms": ["ios", "android"],
-    "ios": { "bundleIdentifier": "com.smartattendance.app" },
-    "android": { "package": "com.smartattendance.app" },
+    "platforms": ["ios", "android", "web"],
+    "ios": {
+      "bundleIdentifier": "com.smartattendance.app",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We use your location to verify you are at your branch when checking in, and to read the WiFi network name.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "We use your location to verify you are at your branch when checking in."
+      },
+      "entitlements": {
+        "com.apple.developer.networking.wifi-info": true
+      }
+    },
+    "android": {
+      "package": "com.smartattendance.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_WIFI_STATE",
+        "CHANGE_WIFI_STATE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "newArchEnabled": false,
     "plugins": ["expo-router", "expo-secure-store"]
   }
 }

@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, gte, lte } from 'drizzle-orm';
 import {
   attendanceRecords,
   leaveRequests,
   reportHistory,
+  reportSchedules,
   user,
 } from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
@@ -11,10 +12,12 @@ import {
   AttendanceStatus,
   LeaveStatus,
   ReportFormat,
+  ReportPeriodType,
   ReportStatus,
 } from '@smart-attendance/shared';
 import type { GenerateReportInput } from '@smart-attendance/shared';
 import { DATABASE_TOKEN } from '../database/database.providers';
+import { EmailService } from '../notifications/email.service';
 
 export interface EmployeeReportRow {
   userId: string;
@@ -32,6 +35,7 @@ export interface EmployeeReportRow {
 export class ReportsService {
   constructor(
     @Inject(DATABASE_TOKEN) private readonly db: Database,
+    private readonly emailService: EmailService,
   ) {}
 
   // ─── Generate Report ──────────────────────────────────────────────────────────
@@ -255,5 +259,124 @@ export class ReportsService {
       .limit(1);
 
     return found[0] ?? null;
+  }
+
+  // ─── Generate From Schedule ───────────────────────────────────────────────────
+
+  async generateFromSchedule(scheduleId: string) {
+    // 1. Fetch the schedule
+    const found = await this.db
+      .select()
+      .from(reportSchedules)
+      .where(eq(reportSchedules.id, scheduleId))
+      .limit(1);
+
+    const schedule = found[0];
+    if (!schedule) {
+      throw new NotFoundException(`Report schedule with id "${scheduleId}" not found`);
+    }
+
+    // 2. Calculate period start/end based on periodType + cutoffConfig
+    const now = new Date();
+    const { startDate, endDate } = this.calculatePeriodDates(schedule.periodType as ReportPeriodType, now);
+
+    // 3. Generate the report
+    const reportData = await this.getReportData(
+      startDate,
+      endDate,
+      schedule.branchId ?? undefined,
+    );
+
+    const reportId = crypto.randomUUID();
+    const inserted = await this.db
+      .insert(reportHistory)
+      .values({
+        id: reportId,
+        scheduleId,
+        periodStart: new Date(startDate),
+        periodEnd: new Date(endDate),
+        generatedAt: now,
+        fileUrl: null,
+        status: ReportStatus.SUCCESS,
+        sentTo: schedule.recipients,
+        createdAt: now,
+      })
+      .returning();
+
+    // Send email to recipients if any
+    if (schedule.recipients && schedule.recipients.length > 0) {
+      await this.emailService.sendReportEmail(
+        schedule.recipients,
+        `Attendance Report: ${startDate} - ${endDate}`,
+        { periodStart: startDate, periodEnd: endDate, records: reportData },
+      );
+    }
+
+    return {
+      data: reportData,
+      format: schedule.format,
+      history: inserted[0],
+    };
+  }
+
+  // ─── Calculate Period Dates ───────────────────────────────────────────────────
+
+  private calculatePeriodDates(
+    periodType: ReportPeriodType,
+    now: Date,
+  ): { startDate: string; endDate: string } {
+    const toDateStr = (d: Date) => d.toISOString().split('T')[0];
+
+    switch (periodType) {
+      case ReportPeriodType.WEEKLY: {
+        // Previous week: Mon–Sun
+        const dayOfWeek = now.getDay(); // 0 = Sunday
+        const daysToLastMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+        const thisMonday = new Date(now);
+        thisMonday.setDate(now.getDate() - daysToLastMonday);
+
+        const lastMonday = new Date(thisMonday);
+        lastMonday.setDate(thisMonday.getDate() - 7);
+        const lastSunday = new Date(lastMonday);
+        lastSunday.setDate(lastMonday.getDate() + 6);
+
+        return { startDate: toDateStr(lastMonday), endDate: toDateStr(lastSunday) };
+      }
+
+      case ReportPeriodType.MONTHLY: {
+        // Previous month
+        const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+        const month = now.getMonth() === 0 ? 12 : now.getMonth(); // 1-based
+        const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+        const lastDay = new Date(year, month, 0).getDate();
+        const endDate = `${year}-${String(month).padStart(2, '0')}-${lastDay}`;
+        return { startDate, endDate };
+      }
+
+      case ReportPeriodType.QUARTERLY: {
+        // Previous quarter
+        const currentQuarter = Math.floor(now.getMonth() / 3); // 0-based quarter
+        const prevQuarter = currentQuarter === 0 ? 3 : currentQuarter - 1;
+        const prevQuarterYear = currentQuarter === 0 ? now.getFullYear() - 1 : now.getFullYear();
+        const startMonth = prevQuarter * 3 + 1; // 1-based
+        const endMonth = startMonth + 2;
+        const startDate = `${prevQuarterYear}-${String(startMonth).padStart(2, '0')}-01`;
+        const lastDay = new Date(prevQuarterYear, endMonth, 0).getDate();
+        const endDate = `${prevQuarterYear}-${String(endMonth).padStart(2, '0')}-${lastDay}`;
+        return { startDate, endDate };
+      }
+
+      case ReportPeriodType.YEARLY: {
+        // Previous year
+        const prevYear = now.getFullYear() - 1;
+        return { startDate: `${prevYear}-01-01`, endDate: `${prevYear}-12-31` };
+      }
+
+      default:
+        return {
+          startDate: toDateStr(new Date(now.getFullYear(), now.getMonth(), 1)),
+          endDate: toDateStr(now),
+        };
+    }
   }
 }

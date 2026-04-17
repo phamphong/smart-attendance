@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, and, isNull } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { user, branches, leaderboardCache } from '@smart-attendance/db';
 import type { Database, UserRanking } from '@smart-attendance/db';
 import { UserRole } from '@smart-attendance/shared';
@@ -56,12 +56,13 @@ export class LeaderboardService {
       );
 
     // 2. For each employee, calculate streak and score
-    const rankings: UserRanking[] = await Promise.all(
+    const unranked = await Promise.all(
       employees.map(async (emp) => {
         const streak = await this.streakService.calculateStreak(emp.id, branchId);
         const score = streak.onTimeStreak * 3 + streak.fullTimeStreak * 5;
         return {
           userId: emp.id,
+          name: emp.name,
           onTimeStreak: streak.onTimeStreak,
           fullTimeStreak: streak.fullTimeStreak,
           score,
@@ -69,8 +70,12 @@ export class LeaderboardService {
       }),
     );
 
-    // 3. Sort by score descending
-    rankings.sort((a, b) => b.score - a.score);
+    // 3. Sort by score descending and assign 1-based position
+    unranked.sort((a, b) => b.score - a.score);
+    const rankings: UserRanking[] = unranked.map((r, i) => ({
+      position: i + 1,
+      ...r,
+    }));
 
     // 4. Upsert into leaderboardCache
     const cacheId = `branch:${branchId}:${period}`;
@@ -128,15 +133,23 @@ export class LeaderboardService {
 
   async calculateSystemLeaderboard(
     period: string,
-  ): Promise<{ branchId: string; branchName: string; branchScore: number }[]> {
+  ): Promise<
+    Array<{
+      position: number;
+      branchId: string;
+      branchName: string;
+      avgScore: number;
+      totalEmployees: number;
+    }>
+  > {
     // 1. Get all branches
     const allBranches = await this.db.select().from(branches);
 
     // 2. For each branch, calculate average employee score
-    const branchRankings = await Promise.all(
+    const unranked = await Promise.all(
       allBranches.map(async (branch) => {
         const rankings = await this.calculateBranchLeaderboard(branch.id, period);
-        const branchScore =
+        const avgScore =
           rankings.length > 0
             ? rankings.reduce((sum, r) => sum + r.score, 0) / rankings.length
             : 0;
@@ -152,7 +165,7 @@ export class LeaderboardService {
         if (existing) {
           await this.db
             .update(leaderboardCache)
-            .set({ branchScore, updatedAt: new Date() })
+            .set({ branchScore: avgScore, updatedAt: new Date() })
             .where(eq(leaderboardCache.id, cacheId));
         } else {
           await this.db.insert(leaderboardCache).values({
@@ -160,51 +173,38 @@ export class LeaderboardService {
             branchId: null,
             period,
             userRankings: [],
-            branchScore,
+            branchScore: avgScore,
             updatedAt: new Date(),
           });
         }
 
-        return { branchId: branch.id, branchName: branch.name, branchScore };
+        return {
+          branchId: branch.id,
+          branchName: branch.name,
+          avgScore,
+          totalEmployees: rankings.length,
+        };
       }),
     );
 
-    // 3. Sort by branchScore descending
-    branchRankings.sort((a, b) => b.branchScore - a.branchScore);
-
-    return branchRankings;
+    unranked.sort((a, b) => b.avgScore - a.avgScore);
+    return unranked.map((r, i) => ({ position: i + 1, ...r }));
   }
 
   async getSystemLeaderboard(
     period: string,
-  ): Promise<{ branchId: string; branchName: string; branchScore: number }[]> {
-    // Check if system cache entries exist for this period
-    const cachedEntries = await this.db
-      .select()
-      .from(leaderboardCache)
-      .where(
-        and(
-          isNull(leaderboardCache.branchId),
-          eq(leaderboardCache.period, period),
-        ),
-      );
-
-    if (cachedEntries.length > 0) {
-      // We need branch names — join with branches
-      const allBranches = await this.db.select().from(branches);
-      const branchMap = new Map(allBranches.map((b) => [b.id, b.name]));
-
-      return cachedEntries
-        .filter((entry) => entry.branchScore !== null)
-        .map((entry) => ({
-          branchId: entry.id.replace(`system:`, '').replace(`:${period}`, ''),
-          branchName: branchMap.get(entry.id.replace(`system:`, '').replace(`:${period}`, '')) ?? '',
-          branchScore: entry.branchScore ?? 0,
-        }))
-        .sort((a, b) => b.branchScore - a.branchScore);
-    }
-
-    // Not cached — calculate
+  ): Promise<
+    Array<{
+      position: number;
+      branchId: string;
+      branchName: string;
+      avgScore: number;
+      totalEmployees: number;
+    }>
+  > {
+    // Recalculate each call so we always include the current employeeCount.
+    // (Branch count is small enough that this is fast; the per-branch
+    // employee streaks are still cached by calculateBranchLeaderboard.)
     return this.calculateSystemLeaderboard(period);
   }
 

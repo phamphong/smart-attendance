@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -99,24 +98,26 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <View style={styles.container}>
+      <View className="flex-1 bg-gray-50">
         {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleClose} style={styles.cancelBtn}>
-            <Text style={styles.cancelText}>Cancel</Text>
+        <View className="flex-row items-center justify-between p-4 pt-5 bg-white border-b border-gray-200">
+          <TouchableOpacity onPress={handleClose} style={{ width: 70 }}>
+            <Text className="text-blue-600 text-base">Cancel</Text>
           </TouchableOpacity>
-          <Text style={styles.title}>Manual Attendance</Text>
-          <View style={styles.cancelBtn} />
+          <Text className="text-[17px] font-bold text-gray-900">Manual Attendance</Text>
+          <View style={{ width: 70 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <Text style={styles.subtitle}>Submit a manual attendance request for review</Text>
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+          <Text className="text-sm text-gray-500 mb-6 leading-5">
+            Submit a manual attendance request for review
+          </Text>
 
           {/* Date */}
-          <View style={styles.field}>
-            <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">Date (YYYY-MM-DD)</Text>
             <TextInput
-              style={styles.input}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
               value={date}
               onChangeText={setDate}
               placeholder="2026-04-15"
@@ -127,10 +128,10 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
           </View>
 
           {/* Check-in time */}
-          <View style={styles.field}>
-            <Text style={styles.label}>Check-in Time (HH:MM)</Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">Check-in Time (HH:MM)</Text>
             <TextInput
-              style={styles.input}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
               value={checkIn}
               onChangeText={setCheckIn}
               placeholder="09:00"
@@ -141,10 +142,10 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
           </View>
 
           {/* Check-out time */}
-          <View style={styles.field}>
-            <Text style={styles.label}>Check-out Time (HH:MM)</Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">Check-out Time (HH:MM)</Text>
             <TextInput
-              style={styles.input}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
               value={checkOut}
               onChangeText={setCheckOut}
               placeholder="18:00"
@@ -155,10 +156,13 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
           </View>
 
           {/* Reason */}
-          <View style={styles.field}>
-            <Text style={styles.label}>Reason <Text style={styles.required}>*</Text></Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">
+              Reason <Text className="text-red-500">*</Text>
+            </Text>
             <TextInput
-              style={[styles.input, styles.textArea]}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
+              style={{ height: 100, paddingTop: 12 }}
               value={reason}
               onChangeText={setReason}
               placeholder="Explain why you are submitting manual attendance..."
@@ -171,7 +175,7 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
 
           {/* Submit */}
           <TouchableOpacity
-            style={[styles.submitBtn, mutation.isPending && styles.submitDisabled]}
+            className={`bg-emerald-500 rounded-xl p-4 items-center mt-2 shadow-sm ${mutation.isPending ? 'opacity-60' : ''}`}
             onPress={handleSubmit}
             disabled={mutation.isPending}
             activeOpacity={0.8}
@@ -179,7 +183,7 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
             {mutation.isPending ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.submitText}>Submit Request</Text>
+              <Text className="text-white text-base font-bold">Submit Request</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -187,63 +191,3 @@ export default function ManualAttendanceForm({ visible, onClose }: Props) {
     </Modal>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F9FAFB' },
-
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 16,
-    paddingTop: 20,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  cancelBtn: { width: 70 },
-  cancelText: { color: '#2563EB', fontSize: 16 },
-  title: { fontSize: 17, fontWeight: '700', color: '#111827' },
-
-  form: { padding: 20, paddingBottom: 40 },
-  subtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-    marginBottom: 24,
-    lineHeight: 20,
-  },
-
-  field: { marginBottom: 18 },
-  label: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 8 },
-  required: { color: '#EF4444' },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 15,
-    color: '#111827',
-  },
-  textArea: {
-    height: 100,
-    paddingTop: 12,
-  },
-
-  submitBtn: {
-    backgroundColor: '#10b981',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  submitDisabled: { opacity: 0.6 },
-  submitText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-});

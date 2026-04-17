@@ -28,7 +28,16 @@ export const createBranchSchema = z.object({
   workSchedule: workScheduleSchema,
 });
 
-export const updateBranchSchema = createBranchSchema.partial();
+const wifiConfigInputSchema = z.object({
+  id: z.string().optional(),
+  ssid: z.string().min(1).max(255),
+  bssid: z.string().max(50).optional(),
+});
+
+export const updateBranchSchema = createBranchSchema.partial().extend({
+  // When provided, this replaces the branch's WiFi configs (add new + remove missing).
+  wifiConfigs: z.array(wifiConfigInputSchema).optional(),
+});
 
 export const addWifiConfigSchema = z.object({
   ssid: z.string().min(1).max(255),
@@ -39,3 +48,4 @@ export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 export type UpdateBranchInput = z.infer<typeof updateBranchSchema>;
 export type WorkScheduleInput = z.infer<typeof workScheduleSchema>;
 export type AddWifiConfigInput = z.infer<typeof addWifiConfigSchema>;
+export type WifiConfigInput = z.infer<typeof wifiConfigInputSchema>;

@@ -5,5 +5,8 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['src/**/*.spec.ts'],
+    typecheck: {
+      tsconfig: './tsconfig.spec.json',
+    },
   },
 });

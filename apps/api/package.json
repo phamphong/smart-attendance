@@ -11,19 +11,27 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts"
   },
   "dependencies": {
+    "@nestjs/bullmq": "^11",
     "@nestjs/common": "^11",
     "@nestjs/core": "^11",
     "@nestjs/platform-fastify": "^11",
     "@smart-attendance/db": "workspace:*",
     "@smart-attendance/shared": "workspace:*",
     "better-auth": "^1",
+    "bullmq": "^5",
+    "dotenv": "^16",
     "drizzle-orm": "^0.38",
+    "expo-server-sdk": "^3",
+    "fastify": "^5",
+    "nodemailer": "^6",
     "reflect-metadata": "^0.2",
-    "rxjs": "^7"
+    "rxjs": "^7",
+    "zod": "^3.24"
   },
   "devDependencies": {
     "@nestjs/cli": "^11",
     "@nestjs/testing": "^11",
+    "@types/nodemailer": "^6",
     "@vitest/coverage-v8": "^3",
     "typescript": "^5.7",
     "vitest": "^3"

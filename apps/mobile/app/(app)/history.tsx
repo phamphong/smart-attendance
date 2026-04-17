@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import { Plus } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -14,17 +14,38 @@ import ManualAttendanceForm from '@/components/ManualAttendanceForm';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type AttendanceStatus = 'on_time' | 'late' | 'absent' | 'leave' | 'manual';
+type AttendanceStatus = 'on_time' | 'late' | 'early_leave' | 'absent';
+type DisplayStatus = AttendanceStatus | 'leave' | 'manual' | 'none';
 
+// Raw shape returned by /api/attendance/me (matches BE attendanceRecords row)
 interface AttendanceRecord {
   id: string;
-  date: string;             // ISO date string
-  checkInTime: string | null;
-  checkOutTime: string | null;
+  userId: string;
+  branchId: string;
+  checkInAt: string;        // ISO timestamp
+  checkOutAt: string | null;
+  checkInMethod: 'wifi' | 'gps';
+  checkOutMethod: 'wifi' | 'gps' | null;
   status: AttendanceStatus;
-  method?: string;
-  totalMinutes?: number | null;
-  reason?: string | null;
+  isManual: boolean;
+  manualReason: string | null;
+  wifiSsid: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  createdAt: string;
+}
+
+function displayStatus(r: AttendanceRecord): DisplayStatus {
+  if (r.isManual) return 'manual';
+  return r.status;
+}
+
+function totalMinutes(r: AttendanceRecord): number | null {
+  if (!r.checkOutAt) return null;
+  return Math.round(
+    (new Date(r.checkOutAt).getTime() - new Date(r.checkInAt).getTime()) /
+      60000,
+  );
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -36,13 +57,14 @@ const MONTH_NAMES = [
 
 const DAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const STATUS_COLORS: Record<AttendanceStatus | 'none', string> = {
-  on_time: '#10b981',
-  late:    '#f59e0b',
-  absent:  '#ef4444',
-  leave:   '#3b82f6',
-  manual:  '#6b7280',
-  none:    '#F3F4F6',
+const STATUS_COLORS: Record<DisplayStatus, string> = {
+  on_time:     '#10b981',
+  late:        '#f59e0b',
+  early_leave: '#f97316',
+  absent:      '#ef4444',
+  leave:       '#3b82f6',
+  manual:      '#6b7280',
+  none:        '#F3F4F6',
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -82,13 +104,15 @@ function formatDuration(minutes: number | null | undefined): string {
   return `${h}h ${m}m`;
 }
 
-function statusLabel(status: AttendanceStatus): string {
+function statusLabel(status: DisplayStatus): string {
   switch (status) {
-    case 'on_time': return 'On Time';
-    case 'late':    return 'Late';
-    case 'absent':  return 'Absent';
-    case 'leave':   return 'Leave';
-    case 'manual':  return 'Manual';
+    case 'on_time':     return 'On Time';
+    case 'late':        return 'Late';
+    case 'early_leave': return 'Early Leave';
+    case 'absent':      return 'Absent';
+    case 'leave':       return 'Leave';
+    case 'manual':      return 'Manual';
+    case 'none':        return '—';
   }
 }
 
@@ -111,11 +135,12 @@ export default function HistoryScreen() {
       api.get<AttendanceRecord[]>(`/api/attendance/me?startDate=${startDate}&endDate=${endDate}`),
   });
 
-  // Build a lookup: "YYYY-MM-DD" → AttendanceRecord
+  // Build a lookup: "YYYY-MM-DD" → AttendanceRecord (keyed by local check-in date)
   const recordMap = React.useMemo(() => {
     const map: Record<string, AttendanceRecord> = {};
     records?.forEach((r) => {
-      const key = r.date.split('T')[0]; // normalize ISO to date part
+      const d = new Date(r.checkInAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       map[key] = r;
     });
     return map;
@@ -141,55 +166,68 @@ export default function HistoryScreen() {
     : null;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
 
         {/* ── Month Selector ──────────────────────────────────────────── */}
-        <View style={styles.monthSelector}>
-          <TouchableOpacity onPress={prevMonth} style={styles.arrowBtn}>
-            <Text style={styles.arrowText}>{'<'}</Text>
+        <View className="flex-row items-center justify-between mb-3">
+          <TouchableOpacity
+            onPress={prevMonth}
+            className="p-2.5 rounded-lg bg-white shadow-sm items-center"
+            style={{ minWidth: 40 }}
+          >
+            <Text className="text-lg text-gray-700 font-semibold">{'<'}</Text>
           </TouchableOpacity>
-          <Text style={styles.monthLabel}>{MONTH_NAMES[month]} {year}</Text>
-          <TouchableOpacity onPress={nextMonth} style={styles.arrowBtn}>
-            <Text style={styles.arrowText}>{'>'}</Text>
+          <Text className="text-lg font-bold text-[#1E3A5F]">{MONTH_NAMES[month]} {year}</Text>
+          <TouchableOpacity
+            onPress={nextMonth}
+            className="p-2.5 rounded-lg bg-white shadow-sm items-center"
+            style={{ minWidth: 40 }}
+          >
+            <Text className="text-lg text-gray-700 font-semibold">{'>'}</Text>
           </TouchableOpacity>
         </View>
 
         {/* ── Manual Attendance Button ─────────────────────────────────── */}
-        <TouchableOpacity style={styles.manualBtn} onPress={() => setShowManual(true)} activeOpacity={0.8}>
-          <Text style={styles.manualBtnText}>+ Chấm công bù</Text>
+        <TouchableOpacity
+          className="bg-gray-500 rounded-xl p-3 items-center mb-4 flex-row justify-center gap-2"
+          onPress={() => setShowManual(true)}
+          activeOpacity={0.8}
+        >
+          <Plus size={16} color="#FFFFFF" />
+          <Text className="text-white text-sm font-semibold">Chấm công bù</Text>
         </TouchableOpacity>
 
         {/* ── Calendar ────────────────────────────────────────────────── */}
-        <View style={styles.calendarCard}>
+        <View className="bg-white rounded-2xl p-3 mb-4 shadow-sm">
           {/* Day-of-week headers */}
-          <View style={styles.calendarRow}>
+          <View className="flex-row mb-1">
             {DAY_HEADERS.map((h) => (
-              <View key={h} style={styles.calendarCell}>
-                <Text style={styles.dayHeader}>{h}</Text>
+              <View key={h} className="flex-1 items-center p-0.5">
+                <Text className="text-[11px] font-semibold text-gray-400 py-1.5">{h}</Text>
               </View>
             ))}
           </View>
 
           {/* Weeks */}
           {isLoading ? (
-            <View style={styles.calendarLoading}>
+            <View className="py-10 items-center">
               <ActivityIndicator color="#2563EB" />
             </View>
           ) : isError ? (
-            <View style={styles.calendarLoading}>
-              <Text style={styles.errorText}>Failed to load</Text>
+            <View className="py-10 items-center">
+              <Text className="text-red-500 text-sm">Failed to load</Text>
             </View>
           ) : (
             calendar.map((week, wi) => (
-              <View key={wi} style={styles.calendarRow}>
+              <View key={wi} className="flex-row mb-1">
                 {week.map((day, di) => {
                   if (day === null) {
-                    return <View key={di} style={styles.calendarCell} />;
+                    return <View key={di} className="flex-1 items-center p-0.5" />;
                   }
                   const dateKey = padDate(year, month, day);
                   const rec = recordMap[dateKey];
-                  const bgColor = rec ? STATUS_COLORS[rec.status] : STATUS_COLORS.none;
+                  const bgColor = rec ? STATUS_COLORS[displayStatus(rec)] : STATUS_COLORS.none;
                   const isSelected = selectedDay === day;
                   const isToday =
                     day === today.getDate() &&
@@ -199,19 +237,31 @@ export default function HistoryScreen() {
                   return (
                     <TouchableOpacity
                       key={di}
-                      style={styles.calendarCell}
+                      className="flex-1 items-center p-0.5"
                       onPress={() => setSelectedDay(day === selectedDay ? null : day)}
                       activeOpacity={0.75}
                     >
                       <View
                         style={[
-                          styles.dayCell,
-                          { backgroundColor: bgColor },
-                          isSelected && styles.dayCellSelected,
-                          isToday && !rec && styles.dayCellToday,
+                          {
+                            width: 36,
+                            height: 36,
+                            borderRadius: 18,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: bgColor,
+                          },
+                          isSelected && { borderWidth: 2, borderColor: '#1D4ED8' },
+                          isToday && !rec && { borderWidth: 1, borderColor: '#9CA3AF' },
                         ]}
                       >
-                        <Text style={[styles.dayNumber, rec && styles.dayNumberLight]}>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: rec ? '700' : '500',
+                            color: rec ? '#FFFFFF' : '#374151',
+                          }}
+                        >
                           {day}
                         </Text>
                       </View>
@@ -223,11 +273,13 @@ export default function HistoryScreen() {
           )}
 
           {/* Legend */}
-          <View style={styles.legend}>
-            {(['on_time', 'late', 'absent', 'leave', 'manual'] as AttendanceStatus[]).map((s) => (
-              <View key={s} style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS[s] }]} />
-                <Text style={styles.legendLabel}>{statusLabel(s)}</Text>
+          <View className="flex-row flex-wrap mt-3 gap-2 pt-2.5 border-t border-gray-100">
+            {(['on_time', 'late', 'early_leave', 'absent', 'leave', 'manual'] as DisplayStatus[]).map((s) => (
+              <View key={s} className="flex-row items-center gap-1">
+                <View
+                  style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: STATUS_COLORS[s] }}
+                />
+                <Text className="text-[11px] text-gray-500">{statusLabel(s)}</Text>
               </View>
             ))}
           </View>
@@ -235,48 +287,57 @@ export default function HistoryScreen() {
 
         {/* ── Day Detail Card ──────────────────────────────────────────── */}
         {selectedDay && (
-          <View style={styles.detailCard}>
-            <Text style={styles.detailDate}>
+          <View className="bg-white rounded-2xl p-5 shadow-sm">
+            <Text className="text-base font-bold text-[#1E3A5F] mb-4">
               {MONTH_NAMES[month]} {selectedDay}, {year}
             </Text>
             {selectedRecord ? (
-              <>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Status</Text>
-                  <View style={[styles.statusPill, { backgroundColor: STATUS_COLORS[selectedRecord.status] + '33' }]}>
-                    <Text style={[styles.statusPillText, { color: STATUS_COLORS[selectedRecord.status] }]}>
-                      {statusLabel(selectedRecord.status)}
-                      {selectedRecord.status === 'manual' ? ' [Manual]' : ''}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Check In</Text>
-                  <Text style={styles.detailValue}>{formatTime(selectedRecord.checkInTime)}</Text>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Check Out</Text>
-                  <Text style={styles.detailValue}>{formatTime(selectedRecord.checkOutTime)}</Text>
-                </View>
-                {selectedRecord.method && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Method</Text>
-                    <Text style={styles.detailValue}>{selectedRecord.method}</Text>
-                  </View>
-                )}
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Total Hours</Text>
-                  <Text style={styles.detailValue}>{formatDuration(selectedRecord.totalMinutes)}</Text>
-                </View>
-                {selectedRecord.status === 'manual' && selectedRecord.reason && (
-                  <View style={styles.detailReasonWrap}>
-                    <Text style={styles.detailLabel}>Reason</Text>
-                    <Text style={styles.detailReason}>{selectedRecord.reason}</Text>
-                  </View>
-                )}
-              </>
+              (() => {
+                const display = displayStatus(selectedRecord);
+                return (
+                  <>
+                    <View className="flex-row justify-between items-center py-2 border-b border-gray-50">
+                      <Text className="text-sm text-gray-500">Status</Text>
+                      <View
+                        style={{ backgroundColor: STATUS_COLORS[display] + '33' }}
+                        className="px-3 py-1 rounded-xl"
+                      >
+                        <Text
+                          className="text-sm font-semibold"
+                          style={{ color: STATUS_COLORS[display] }}
+                        >
+                          {statusLabel(display)}
+                          {selectedRecord.isManual ? ' [Manual]' : ''}
+                        </Text>
+                      </View>
+                    </View>
+                    <View className="flex-row justify-between items-center py-2 border-b border-gray-50">
+                      <Text className="text-sm text-gray-500">Check In</Text>
+                      <Text className="text-sm font-semibold text-gray-900">{formatTime(selectedRecord.checkInAt)}</Text>
+                    </View>
+                    <View className="flex-row justify-between items-center py-2 border-b border-gray-50">
+                      <Text className="text-sm text-gray-500">Check Out</Text>
+                      <Text className="text-sm font-semibold text-gray-900">{formatTime(selectedRecord.checkOutAt)}</Text>
+                    </View>
+                    <View className="flex-row justify-between items-center py-2 border-b border-gray-50">
+                      <Text className="text-sm text-gray-500">Method</Text>
+                      <Text className="text-sm font-semibold text-gray-900">{selectedRecord.checkInMethod}</Text>
+                    </View>
+                    <View className="flex-row justify-between items-center py-2 border-b border-gray-50">
+                      <Text className="text-sm text-gray-500">Total Hours</Text>
+                      <Text className="text-sm font-semibold text-gray-900">{formatDuration(totalMinutes(selectedRecord))}</Text>
+                    </View>
+                    {selectedRecord.isManual && selectedRecord.manualReason && (
+                      <View className="pt-3 gap-1">
+                        <Text className="text-sm text-gray-500">Reason</Text>
+                        <Text className="text-sm text-gray-700 leading-5 mt-1">{selectedRecord.manualReason}</Text>
+                      </View>
+                    )}
+                  </>
+                );
+              })()
             ) : (
-              <Text style={styles.noData}>No attendance record for this day.</Text>
+              <Text className="text-sm text-gray-400 text-center py-3">No attendance record for this day.</Text>
             )}
           </View>
         )}
@@ -288,163 +349,3 @@ export default function HistoryScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-  container: { padding: 16, paddingBottom: 40 },
-
-  // Month selector
-  monthSelector: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  arrowBtn: {
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    elevation: 1,
-    minWidth: 40,
-    alignItems: 'center',
-  },
-  arrowText: { fontSize: 18, color: '#374151', fontWeight: '600' },
-  monthLabel: { fontSize: 18, fontWeight: '700', color: '#1E3A5F' },
-
-  // Manual attendance button
-  manualBtn: {
-    backgroundColor: '#6b7280',
-    borderRadius: 10,
-    padding: 12,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  manualBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
-
-  // Calendar
-  calendarCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  calendarRow: {
-    flexDirection: 'row',
-    marginBottom: 4,
-  },
-  calendarCell: {
-    flex: 1,
-    alignItems: 'center',
-    padding: 2,
-  },
-  dayHeader: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    paddingVertical: 6,
-  },
-  dayCell: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayCellSelected: {
-    borderWidth: 2,
-    borderColor: '#1D4ED8',
-  },
-  dayCellToday: {
-    borderWidth: 1,
-    borderColor: '#9CA3AF',
-  },
-  dayNumber: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#374151',
-  },
-  dayNumberLight: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-  },
-  calendarLoading: {
-    paddingVertical: 40,
-    alignItems: 'center',
-  },
-  errorText: { color: '#EF4444', fontSize: 14 },
-
-  // Legend
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: 12,
-    gap: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-  },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { fontSize: 11, color: '#6B7280' },
-
-  // Detail card
-  detailCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  detailDate: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1E3A5F',
-    marginBottom: 16,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F9FAFB',
-  },
-  detailLabel: { fontSize: 13, color: '#6B7280' },
-  detailValue: { fontSize: 14, fontWeight: '600', color: '#111827' },
-  statusPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  statusPillText: { fontSize: 13, fontWeight: '600' },
-  detailReasonWrap: {
-    paddingTop: 12,
-    gap: 4,
-  },
-  detailReason: {
-    fontSize: 14,
-    color: '#374151',
-    lineHeight: 20,
-    marginTop: 4,
-  },
-  noData: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    textAlign: 'center',
-    paddingVertical: 12,
-  },
-});

@@ -25,16 +25,13 @@ function RankIcon({ pos }: { pos: number }) {
 }
 
 export function LeaderboardPreview({ branchId }: LeaderboardPreviewProps) {
-  const params = new URLSearchParams({ period: 'month' });
-  if (branchId) params.set('branchId', branchId);
-
-  const { data, isLoading } = useQuery<{ employees?: EmployeeRanking[] }>({
+  const { data = [], isLoading } = useQuery<EmployeeRanking[]>({
     queryKey: ['leaderboard-preview', branchId],
-    queryFn: () => api.get(`/leaderboard?${params.toString()}`),
+    queryFn: () => api.get(`/leaderboard/branch/${branchId}`),
     enabled: !!branchId,
   });
 
-  const employees = (data?.employees ?? []).slice(0, 5);
+  const employees = data.slice(0, 5);
 
   return (
     <Card>

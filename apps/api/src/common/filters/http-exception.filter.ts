@@ -22,12 +22,14 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       const response = exception.getResponse();
       if (typeof response === 'string') {
         message = response;
+        code = HttpStatus[statusCode] ?? code;
       } else if (typeof response === 'object' && response !== null) {
         const res = response as Record<string, unknown>;
         message = (res.message as string) ?? exception.message;
-        code = (res.error as string) ?? HttpStatus[statusCode];
+        // Prefer a caller-supplied error code (e.g. OUTSIDE_GEOFENCE); fall
+        // back to the HTTP status name so the envelope always has a code.
+        code = (res.error as string) ?? HttpStatus[statusCode] ?? code;
       }
-      code = HttpStatus[statusCode] ?? code;
     } else if (exception instanceof Error) {
       message = exception.message;
     }

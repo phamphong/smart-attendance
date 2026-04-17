@@ -75,7 +75,7 @@ export function EmployeesPage() {
   });
 
   const unbindMutation = useMutation({
-    mutationFn: (id: string) => api.patch(`/users/${id}/unbind-device`, {}),
+    mutationFn: (id: string) => api.delete(`/users/${id}/device`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['employees'] });
       setUnbindConfirm(null);

@@ -18,6 +18,7 @@ import {
 import { Plus, Pencil, Trash2, Wifi, WifiOff } from 'lucide-react';
 
 interface WifiConfig {
+  id?: string;   // present for existing configs loaded from BE
   ssid: string;
   bssid?: string;
 }
@@ -35,7 +36,7 @@ interface Branch {
   latitude?: number;
   longitude?: number;
   geofenceRadius?: number;
-  locationMethod: 'gps' | 'wifi' | 'both';
+  locationMethod: 'wifi_only' | 'gps_only' | 'both';
   employeeCount?: number;
   wifiConfigs?: WifiConfig[];
   workSchedule?: Record<string, WorkScheduleDay>;
@@ -49,7 +50,7 @@ const defaultForm = {
   latitude: '',
   longitude: '',
   geofenceRadius: '100',
-  locationMethod: 'gps' as Branch['locationMethod'],
+  locationMethod: 'wifi_only' as Branch['locationMethod'],
 };
 
 const defaultSchedule = Object.fromEntries(
@@ -140,7 +141,11 @@ export function BranchesPage() {
 
   const addWifi = () => {
     if (!newWifi.ssid) return;
-    setWifiConfigs((prev) => [...prev, { ssid: newWifi.ssid, bssid: newWifi.bssid || undefined }]);
+    // New entries have no id — BE assigns one on insert.
+    setWifiConfigs((prev) => [
+      ...prev,
+      { ssid: newWifi.ssid, bssid: newWifi.bssid || undefined },
+    ]);
     setNewWifi({ ssid: '', bssid: '' });
   };
 

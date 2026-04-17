@@ -9,7 +9,7 @@ import { and, eq, gte, lt, lte, isNull, desc } from 'drizzle-orm';
 import { attendanceRecords, user, leaveRequests, specialDays } from '@smart-attendance/db';
 import type { Database } from '@smart-attendance/db';
 import type { DaySchedule } from '@smart-attendance/db';
-import { AttendanceStatus, CheckMethod, LeaveStatus, SpecialDayType } from '@smart-attendance/shared';
+import { AttendanceStatus, CheckMethod, LeaveStatus, LocationMethod, SpecialDayType } from '@smart-attendance/shared';
 import type {
   CheckInInput,
   CheckOutInput,
@@ -262,6 +262,54 @@ export class AttendanceService {
     return { records, meta: { cursor: nextCursor, hasMore } };
   }
 
+  /**
+   * List attendance records with flexible filters (admin/manager list view).
+   */
+  async list(options: {
+    branchId?: string;
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    isManual?: boolean;
+    cursor?: string;
+    limit?: number;
+  }) {
+    const limit = options.limit ?? 50;
+    const fetchLimit = limit + 1;
+
+    const conditions: ReturnType<typeof eq>[] = [];
+    if (options.branchId) {
+      conditions.push(eq(attendanceRecords.branchId, options.branchId));
+    }
+    const rangeStart = options.date ?? options.startDate;
+    const rangeEnd = options.date ?? options.endDate;
+    if (rangeStart) {
+      conditions.push(gte(attendanceRecords.checkInAt, new Date(`${rangeStart}T00:00:00`)));
+    }
+    if (rangeEnd) {
+      const end = new Date(`${rangeEnd}T00:00:00`);
+      end.setHours(23, 59, 59, 999);
+      conditions.push(lte(attendanceRecords.checkInAt, end));
+    }
+    if (options.isManual !== undefined) {
+      conditions.push(eq(attendanceRecords.isManual, options.isManual));
+    }
+    if (options.cursor) {
+      conditions.push(lt(attendanceRecords.checkInAt, new Date(options.cursor)));
+    }
+
+    const baseQuery = this.db.select().from(attendanceRecords).$dynamic();
+    const rows = await (conditions.length > 0
+      ? baseQuery.where(and(...conditions)).orderBy(desc(attendanceRecords.checkInAt)).limit(fetchLimit)
+      : baseQuery.orderBy(desc(attendanceRecords.checkInAt)).limit(fetchLimit));
+
+    const hasMore = rows.length > limit;
+    const records = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor = hasMore ? records[records.length - 1].checkInAt.toISOString() : null;
+
+    return { records, meta: { cursor: nextCursor, hasMore } };
+  }
+
   async getByBranch(
     branchId: string,
     options: { startDate?: string; endDate?: string; cursor?: string; limit?: number },
@@ -467,28 +515,47 @@ export class AttendanceService {
       latitude: number | null;
       longitude: number | null;
       geofenceRadius: number | null;
+      locationMethod?: LocationMethod | null;
     },
     input: { method: CheckMethod; wifiSsid?: string; latitude?: number; longitude?: number },
   ) {
-    if (input.method === CheckMethod.WIFI) {
+    const branchMethod = branch.locationMethod ?? LocationMethod.WIFI_ONLY;
+
+    // Enforce the branch's configured location method: reject requests that
+    // don't include the required signal(s).
+    const needsWifi =
+      branchMethod === LocationMethod.WIFI_ONLY || branchMethod === LocationMethod.BOTH;
+    const needsGps =
+      branchMethod === LocationMethod.GPS_ONLY || branchMethod === LocationMethod.BOTH;
+
+    // When the branch requires WiFi, the client MUST provide a matching SSID.
+    if (needsWifi) {
       const wifiConfigs = await this.branchesService.getWifiConfigs(branch.id);
-      const matched = wifiConfigs.some((cfg) => cfg.ssid === input.wifiSsid);
+      const matched = !!input.wifiSsid && wifiConfigs.some((cfg) => cfg.ssid === input.wifiSsid);
       if (!matched) {
         throw new ForbiddenException({
-          message: 'WiFi network not authorized for this branch.',
+          message: wifiConfigs.length === 0
+            ? 'Branch has no WiFi configs yet. Ask an admin to add one.'
+            : `WiFi network "${input.wifiSsid ?? 'none'}" is not authorised for this branch.`,
           error: 'WIFI_MISMATCH',
         });
       }
-    } else if (input.method === CheckMethod.GPS) {
+    }
+
+    if (needsGps) {
       if (
         input.latitude === undefined ||
-        input.longitude === undefined ||
-        branch.latitude === null ||
-        branch.longitude === null
+        input.longitude === undefined
       ) {
         throw new ForbiddenException({
           message: 'GPS coordinates required for GPS check-in.',
           error: 'GPS_MISSING',
+        });
+      }
+      if (branch.latitude === null || branch.longitude === null) {
+        throw new ForbiddenException({
+          message: 'Branch has no GPS coordinates configured. Ask an admin.',
+          error: 'BRANCH_GPS_MISSING',
         });
       }
 
@@ -502,7 +569,7 @@ export class AttendanceService {
       const radius = branch.geofenceRadius ?? 100;
       if (distance > radius) {
         throw new ForbiddenException({
-          message: `You are ${Math.round(distance)}m away from the branch (max ${radius}m).`,
+          message: `You are ${Math.round(distance)}m away from the branch (allowed ${radius}m).`,
           error: 'OUTSIDE_GEOFENCE',
         });
       }

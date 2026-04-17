@@ -12,9 +12,10 @@ import { GamificationModule } from './gamification/gamification.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReportsModule } from './reports/reports.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { QueueModule } from './queue/queue.module';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule, LeaveModule, GamificationModule, NotificationsModule, ReportsModule, DashboardModule],
+  imports: [QueueModule, DatabaseModule, AuthModule, DevicesModule, BranchesModule, SpecialDaysModule, AttendanceModule, UsersModule, LeaveModule, GamificationModule, NotificationsModule, ReportsModule, DashboardModule],
   controllers: [AppController],
 })
 export class AppModule {}

@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import { Award, Flame, Medal, Star, Trophy } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -16,9 +15,9 @@ import { api } from '@/lib/api';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface LeaderboardEntry {
-  rank: number;
+  position: number;
   userId: string;
-  userName: string;
+  name: string;
   onTimeStreak: number;
   fullTimeStreak: number;
   score: number;
@@ -27,18 +26,9 @@ interface LeaderboardEntry {
 interface Badge {
   id: string;
   name: string;
+  type: string;
+  threshold: number;
   earnedAt: string;
-  color?: string;
-}
-
-interface MyStreaks {
-  onTimeStreak: number;
-  fullTimeStreak: number;
-}
-
-interface BadgesResponse {
-  badges: Badge[];
-  streaks?: MyStreaks;
 }
 
 type Period = 'week' | 'month';
@@ -72,11 +62,11 @@ function rankBg(rank: number): string {
   return '#FFFFFF';
 }
 
-function rankLabel(rank: number): string {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return `#${rank}`;
+function RankIcon({ rank }: { rank: number }) {
+  if (rank === 1) return <Trophy size={18} color="#F59E0B" />;
+  if (rank === 2) return <Medal size={18} color="#9CA3AF" />;
+  if (rank === 3) return <Award size={18} color="#B45309" />;
+  return <Text style={{ fontSize: 15, color: '#6B7280', fontWeight: '700' }}>#{rank}</Text>;
 }
 
 // ─── Badge colors ─────────────────────────────────────────────────────────────
@@ -113,37 +103,40 @@ export default function LeaderboardScreen() {
   });
 
   const {
-    data: badgesData,
+    data: badges = [],
     isLoading: badgesLoading,
-  } = useQuery<BadgesResponse>({
+  } = useQuery<Badge[]>({
     queryKey: ['my-badges'],
-    queryFn: () => api.get<BadgesResponse>('/api/badges/me'),
+    queryFn: () => api.get<Badge[]>('/api/badges/me'),
   });
 
-  const myStreaks = badgesData?.streaks;
-  const badges = badgesData?.badges ?? [];
+  // Derive my streaks from the leaderboard entry for the current user
+  const myEntry = leaderboard?.find((e) => e.userId === user?.id);
+  const myStreaks = myEntry
+    ? { onTimeStreak: myEntry.onTimeStreak, fullTimeStreak: myEntry.fullTimeStreak }
+    : undefined;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
 
         {/* ── Period Toggle ──────────────────────────────────────────── */}
-        <View style={styles.toggleRow}>
+        <View className="flex-row bg-gray-200 rounded-xl p-1 mb-4">
           <TouchableOpacity
-            style={[styles.toggleBtn, period === 'week' && styles.toggleBtnActive]}
+            className={`flex-1 py-2.5 rounded-[10px] items-center ${period === 'week' ? 'bg-white shadow-sm' : ''}`}
             onPress={() => setPeriod('week')}
             activeOpacity={0.8}
           >
-            <Text style={[styles.toggleText, period === 'week' && styles.toggleTextActive]}>
+            <Text className={`text-sm font-semibold ${period === 'week' ? 'text-gray-900' : 'text-gray-400'}`}>
               This Week
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.toggleBtn, period === 'month' && styles.toggleBtnActive]}
+            className={`flex-1 py-2.5 rounded-[10px] items-center ${period === 'month' ? 'bg-white shadow-sm' : ''}`}
             onPress={() => setPeriod('month')}
             activeOpacity={0.8}
           >
-            <Text style={[styles.toggleText, period === 'month' && styles.toggleTextActive]}>
+            <Text className={`text-sm font-semibold ${period === 'month' ? 'text-gray-900' : 'text-gray-400'}`}>
               This Month
             </Text>
           </TouchableOpacity>
@@ -151,45 +144,57 @@ export default function LeaderboardScreen() {
 
         {/* ── My Streaks Card ────────────────────────────────────────── */}
         {myStreaks && (
-          <View style={styles.streaksCard}>
-            <Text style={styles.cardTitle}>My Streaks</Text>
-            <View style={styles.streaksRow}>
-              <View style={styles.streakItem}>
-                <Text style={styles.streakValue}>{myStreaks.onTimeStreak}</Text>
-                <Text style={styles.streakLabel}>days 🔥 On-time</Text>
+          <View className="bg-white rounded-2xl p-5 mb-4 shadow-sm">
+            <Text className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-4">
+              My Streaks
+            </Text>
+            <View className="flex-row items-center">
+              <View className="flex-1 items-center">
+                <Text className="text-[32px] font-extrabold text-[#1E3A5F]">{myStreaks.onTimeStreak}</Text>
+                <View className="flex-row items-center gap-1 mt-0.5">
+                  <Flame size={13} color="#F59E0B" />
+                  <Text className="text-xs text-gray-500">days On-time</Text>
+                </View>
               </View>
-              <View style={styles.streakDivider} />
-              <View style={styles.streakItem}>
-                <Text style={styles.streakValue}>{myStreaks.fullTimeStreak}</Text>
-                <Text style={styles.streakLabel}>days ⭐ Full-time</Text>
+              <View className="w-px h-10 bg-gray-200" />
+              <View className="flex-1 items-center">
+                <Text className="text-[32px] font-extrabold text-[#1E3A5F]">{myStreaks.fullTimeStreak}</Text>
+                <View className="flex-row items-center gap-1 mt-0.5">
+                  <Star size={13} color="#F59E0B" />
+                  <Text className="text-xs text-gray-500">days Full-time</Text>
+                </View>
               </View>
             </View>
           </View>
         )}
 
         {/* ── Branch Leaderboard ─────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Branch Leaderboard</Text>
+        <View className="bg-white rounded-2xl p-4 mb-4 shadow-sm">
+          <Text className="text-sm font-bold text-[#1E3A5F] mb-3.5">Branch Leaderboard</Text>
 
           {!branchId ? (
-            <Text style={styles.noData}>Branch information unavailable.</Text>
+            <Text className="text-sm text-gray-400 text-center py-4">Branch information unavailable.</Text>
           ) : lbLoading ? (
-            <View style={styles.center}>
+            <View className="py-6 items-center">
               <ActivityIndicator color="#2563EB" />
             </View>
           ) : lbError ? (
-            <Text style={styles.errorText}>Failed to load leaderboard.</Text>
+            <Text className="text-red-500 text-sm text-center mb-3">Failed to load leaderboard.</Text>
           ) : !leaderboard?.length ? (
-            <Text style={styles.noData}>No data available.</Text>
+            <Text className="text-sm text-gray-400 text-center py-4">No data available.</Text>
           ) : (
             <>
               {/* Table header */}
-              <View style={styles.tableHeader}>
-                <Text style={[styles.colRank, styles.tableHeaderText]}>#</Text>
-                <Text style={[styles.colName, styles.tableHeaderText]}>Name</Text>
-                <Text style={[styles.colStreak, styles.tableHeaderText]}>🔥</Text>
-                <Text style={[styles.colStreak, styles.tableHeaderText]}>⭐</Text>
-                <Text style={[styles.colScore, styles.tableHeaderText]}>Score</Text>
+              <View className="flex-row pb-2 border-b border-gray-200 mb-1">
+                <Text className="text-[11px] font-semibold text-gray-400 uppercase w-10 text-center">#</Text>
+                <Text className="text-[11px] font-semibold text-gray-400 uppercase flex-1 px-1">Name</Text>
+                <View className="w-[38px] items-center">
+                  <Flame size={13} color="#9CA3AF" />
+                </View>
+                <View className="w-[38px] items-center">
+                  <Star size={13} color="#9CA3AF" />
+                </View>
+                <Text className="text-[11px] font-semibold text-gray-400 uppercase w-12 text-right">Score</Text>
               </View>
 
               {leaderboard.map((entry) => {
@@ -197,23 +202,34 @@ export default function LeaderboardScreen() {
                 return (
                   <View
                     key={entry.userId}
-                    style={[
-                      styles.tableRow,
-                      { backgroundColor: rankBg(entry.rank) },
-                      isMe && styles.tableRowMe,
-                    ]}
+                    style={{ backgroundColor: rankBg(entry.position) }}
+                    className={`flex-row items-center py-2.5 px-1 rounded-lg mb-0.5 ${isMe ? 'border border-[#BFDBFE]' : ''}`}
                   >
-                    <Text style={[styles.colRank, { color: rankColor(entry.rank), fontWeight: '700' }]}>
-                      {rankLabel(entry.rank)}
-                    </Text>
-                    <View style={styles.colName}>
-                      <Text style={[styles.nameText, isMe && styles.nameMeText]} numberOfLines={1}>
-                        {entry.userName}{isMe ? ' (You)' : ''}
+                    <View className="w-10 items-center">
+                      <RankIcon rank={entry.position} />
+                    </View>
+                    <View className="flex-1 px-1">
+                      <Text
+                        className={`text-sm ${isMe ? 'font-bold text-blue-700' : 'font-medium text-gray-900'}`}
+                        numberOfLines={1}
+                      >
+                        {entry.name}{isMe ? ' (You)' : ''}
                       </Text>
                     </View>
-                    <Text style={[styles.colStreak, styles.streakNum]}>{entry.onTimeStreak}</Text>
-                    <Text style={[styles.colStreak, styles.streakNum]}>{entry.fullTimeStreak}</Text>
-                    <Text style={[styles.colScore, styles.scoreText]}>{entry.score}</Text>
+                    <Text
+                      className="w-[38px] text-center text-sm font-semibold text-gray-700"
+                      style={{ color: rankColor(entry.position) }}
+                    >
+                      {entry.onTimeStreak}
+                    </Text>
+                    <Text
+                      className="w-[38px] text-center text-sm font-semibold text-gray-700"
+                    >
+                      {entry.fullTimeStreak}
+                    </Text>
+                    <Text className="w-12 text-right text-sm font-bold text-blue-600">
+                      {entry.score}
+                    </Text>
                   </View>
                 );
               })}
@@ -222,23 +238,24 @@ export default function LeaderboardScreen() {
         </View>
 
         {/* ── My Badges ─────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>My Badges</Text>
+        <View className="bg-white rounded-2xl p-4 mb-4 shadow-sm">
+          <Text className="text-sm font-bold text-[#1E3A5F] mb-3.5">My Badges</Text>
 
           {badgesLoading ? (
-            <View style={styles.center}>
+            <View className="py-6 items-center">
               <ActivityIndicator color="#2563EB" />
             </View>
           ) : badges.length === 0 ? (
-            <Text style={styles.noData}>No badges earned yet. Keep it up!</Text>
+            <Text className="text-sm text-gray-400 text-center py-4">No badges earned yet. Keep it up!</Text>
           ) : (
-            <View style={styles.badgesWrap}>
+            <View className="flex-row flex-wrap gap-2">
               {badges.map((badge, idx) => (
                 <View
                   key={badge.id}
-                  style={[styles.badgePill, { backgroundColor: badge.color ?? badgeColor(idx) }]}
+                  style={{ backgroundColor: badgeColor(idx) }}
+                  className="px-3.5 py-2 rounded-full"
                 >
-                  <Text style={styles.badgePillText}>{badge.name}</Text>
+                  <Text className="text-white text-sm font-semibold">{badge.name}</Text>
                 </View>
               ))}
             </View>
@@ -249,139 +266,3 @@ export default function LeaderboardScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-  container: { padding: 16, paddingBottom: 40 },
-  center: { paddingVertical: 24, alignItems: 'center' },
-  errorText: { color: '#ef4444', fontSize: 14, textAlign: 'center', marginBottom: 12 },
-  noData: { color: '#9CA3AF', fontSize: 14, textAlign: 'center', paddingVertical: 16 },
-
-  // Period toggle
-  toggleRow: {
-    flexDirection: 'row',
-    backgroundColor: '#E5E7EB',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 16,
-  },
-  toggleBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  toggleBtnActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  toggleText: { fontSize: 14, fontWeight: '600', color: '#9CA3AF' },
-  toggleTextActive: { color: '#111827' },
-
-  // Streaks card
-  streaksCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  cardTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 16,
-  },
-  streaksRow: { flexDirection: 'row', alignItems: 'center' },
-  streakItem: { flex: 1, alignItems: 'center' },
-  streakDivider: { width: 1, height: 40, backgroundColor: '#E5E7EB' },
-  streakValue: { fontSize: 32, fontWeight: '800', color: '#1E3A5F' },
-  streakLabel: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-
-  // Section
-  section: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1E3A5F',
-    marginBottom: 14,
-  },
-
-  // Table
-  tableHeader: {
-    flexDirection: 'row',
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-    marginBottom: 4,
-  },
-  tableHeaderText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textTransform: 'uppercase',
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderRadius: 8,
-    marginBottom: 2,
-  },
-  tableRowMe: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-
-  // Columns
-  colRank: { width: 40, textAlign: 'center', fontSize: 15 },
-  colName: { flex: 1, paddingHorizontal: 4 },
-  colStreak: { width: 38, textAlign: 'center', fontSize: 13 },
-  colScore: { width: 48, textAlign: 'right', fontSize: 13 },
-
-  nameText: { fontSize: 14, fontWeight: '500', color: '#111827' },
-  nameMeText: { fontWeight: '700', color: '#1D4ED8' },
-  streakNum: { color: '#374151', fontWeight: '600' },
-  scoreText: { color: '#2563EB', fontWeight: '700' },
-
-  // Badges
-  badgesWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  badgePill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  badgePillText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});

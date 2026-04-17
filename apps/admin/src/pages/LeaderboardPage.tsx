@@ -37,11 +37,6 @@ interface BranchRanking {
   totalEmployees: number;
 }
 
-interface LeaderboardData {
-  employees?: EmployeeRanking[];
-  branches?: BranchRanking[];
-}
-
 function PositionIcon({ pos }: { pos: number }) {
   if (pos === 1) return <Trophy className="h-4 w-4 text-yellow-500 inline mr-1" />;
   if (pos === 2) return <Medal className="h-4 w-4 text-gray-400 inline mr-1" />;
@@ -61,19 +56,24 @@ export function LeaderboardPage() {
     queryFn: () => api.get('/branches'),
   });
 
-  const params = new URLSearchParams();
-  params.set('period', period);
-  if (tab === 'branch' && branchId) params.set('branchId', branchId);
-  if (tab === 'system') params.set('type', 'system');
-
-  const { data, isLoading } = useQuery<LeaderboardData>({
-    queryKey: ['leaderboard', tab, branchId, period],
-    queryFn: () => api.get(`/leaderboard?${params.toString()}`),
-    enabled: tab === 'system' || !!branchId || !isAdmin,
+  const { data: employees = [], isLoading: loadingBranch } = useQuery<
+    EmployeeRanking[]
+  >({
+    queryKey: ['leaderboard-branch', branchId, period],
+    queryFn: () =>
+      api.get(`/leaderboard/branch/${branchId}?period=${period}`),
+    enabled: tab === 'branch' && !!branchId,
   });
 
-  const employees = data?.employees ?? [];
-  const branchRankings = data?.branches ?? [];
+  const { data: branchRankings = [], isLoading: loadingSystem } = useQuery<
+    BranchRanking[]
+  >({
+    queryKey: ['leaderboard-system', period],
+    queryFn: () => api.get(`/leaderboard/system?period=${period}`),
+    enabled: tab === 'system' && isAdmin,
+  });
+
+  const isLoading = tab === 'branch' ? loadingBranch : loadingSystem;
 
   return (
     <div className="space-y-4">
