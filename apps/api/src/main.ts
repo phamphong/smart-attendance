@@ -32,6 +32,12 @@ async function bootstrap() {
       // Allow non-browser clients (mobile, curl) — no Origin header.
       if (!origin) return cb(null, true);
       if (explicitOrigins.includes(origin)) return cb(null, true);
+      // Native mobile clients use custom schemes (smart-attendance://, exp://).
+      // These come from React Native fetch, never from a browser, so CORS
+      // enforcement doesn't really apply — just accept them.
+      if (/^(smart-attendance|exp):\/\//.test(origin)) {
+        return cb(null, true);
+      }
       // In dev, accept any LAN IP (e.g. http://192.168.x.x:PORT) so Expo Go
       // on a physical device can reach the API over WiFi.
       if (
