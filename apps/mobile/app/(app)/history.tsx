@@ -14,17 +14,38 @@ import ManualAttendanceForm from '@/components/ManualAttendanceForm';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type AttendanceStatus = 'on_time' | 'late' | 'absent' | 'leave' | 'manual';
+type AttendanceStatus = 'on_time' | 'late' | 'early_leave' | 'absent';
+type DisplayStatus = AttendanceStatus | 'leave' | 'manual' | 'none';
 
+// Raw shape returned by /api/attendance/me (matches BE attendanceRecords row)
 interface AttendanceRecord {
   id: string;
-  date: string;             // ISO date string
-  checkInTime: string | null;
-  checkOutTime: string | null;
+  userId: string;
+  branchId: string;
+  checkInAt: string;        // ISO timestamp
+  checkOutAt: string | null;
+  checkInMethod: 'wifi' | 'gps';
+  checkOutMethod: 'wifi' | 'gps' | null;
   status: AttendanceStatus;
-  method?: string;
-  totalMinutes?: number | null;
-  reason?: string | null;
+  isManual: boolean;
+  manualReason: string | null;
+  wifiSsid: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  createdAt: string;
+}
+
+function displayStatus(r: AttendanceRecord): DisplayStatus {
+  if (r.isManual) return 'manual';
+  return r.status;
+}
+
+function totalMinutes(r: AttendanceRecord): number | null {
+  if (!r.checkOutAt) return null;
+  return Math.round(
+    (new Date(r.checkOutAt).getTime() - new Date(r.checkInAt).getTime()) /
+      60000,
+  );
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -36,13 +57,14 @@ const MONTH_NAMES = [
 
 const DAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-const STATUS_COLORS: Record<AttendanceStatus | 'none', string> = {
-  on_time: '#10b981',
-  late:    '#f59e0b',
-  absent:  '#ef4444',
-  leave:   '#3b82f6',
-  manual:  '#6b7280',
-  none:    '#F3F4F6',
+const STATUS_COLORS: Record<DisplayStatus, string> = {
+  on_time:     '#10b981',
+  late:        '#f59e0b',
+  early_leave: '#f97316',
+  absent:      '#ef4444',
+  leave:       '#3b82f6',
+  manual:      '#6b7280',
+  none:        '#F3F4F6',
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -82,13 +104,15 @@ function formatDuration(minutes: number | null | undefined): string {
   return `${h}h ${m}m`;
 }
 
-function statusLabel(status: AttendanceStatus): string {
+function statusLabel(status: DisplayStatus): string {
   switch (status) {
-    case 'on_time': return 'On Time';
-    case 'late':    return 'Late';
-    case 'absent':  return 'Absent';
-    case 'leave':   return 'Leave';
-    case 'manual':  return 'Manual';
+    case 'on_time':     return 'On Time';
+    case 'late':        return 'Late';
+    case 'early_leave': return 'Early Leave';
+    case 'absent':      return 'Absent';
+    case 'leave':       return 'Leave';
+    case 'manual':      return 'Manual';
+    case 'none':        return '—';
   }
 }
 
@@ -111,11 +135,12 @@ export default function HistoryScreen() {
       api.get<AttendanceRecord[]>(`/api/attendance/me?startDate=${startDate}&endDate=${endDate}`),
   });
 
-  // Build a lookup: "YYYY-MM-DD" → AttendanceRecord
+  // Build a lookup: "YYYY-MM-DD" → AttendanceRecord (keyed by local check-in date)
   const recordMap = React.useMemo(() => {
     const map: Record<string, AttendanceRecord> = {};
     records?.forEach((r) => {
-      const key = r.date.split('T')[0]; // normalize ISO to date part
+      const d = new Date(r.checkInAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       map[key] = r;
     });
     return map;
@@ -189,7 +214,7 @@ export default function HistoryScreen() {
                   }
                   const dateKey = padDate(year, month, day);
                   const rec = recordMap[dateKey];
-                  const bgColor = rec ? STATUS_COLORS[rec.status] : STATUS_COLORS.none;
+                  const bgColor = rec ? STATUS_COLORS[displayStatus(rec)] : STATUS_COLORS.none;
                   const isSelected = selectedDay === day;
                   const isToday =
                     day === today.getDate() &&
@@ -224,7 +249,7 @@ export default function HistoryScreen() {
 
           {/* Legend */}
           <View style={styles.legend}>
-            {(['on_time', 'late', 'absent', 'leave', 'manual'] as AttendanceStatus[]).map((s) => (
+            {(['on_time', 'late', 'early_leave', 'absent', 'leave', 'manual'] as DisplayStatus[]).map((s) => (
               <View key={s} style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: STATUS_COLORS[s] }]} />
                 <Text style={styles.legendLabel}>{statusLabel(s)}</Text>
@@ -240,41 +265,44 @@ export default function HistoryScreen() {
               {MONTH_NAMES[month]} {selectedDay}, {year}
             </Text>
             {selectedRecord ? (
-              <>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Status</Text>
-                  <View style={[styles.statusPill, { backgroundColor: STATUS_COLORS[selectedRecord.status] + '33' }]}>
-                    <Text style={[styles.statusPillText, { color: STATUS_COLORS[selectedRecord.status] }]}>
-                      {statusLabel(selectedRecord.status)}
-                      {selectedRecord.status === 'manual' ? ' [Manual]' : ''}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Check In</Text>
-                  <Text style={styles.detailValue}>{formatTime(selectedRecord.checkInTime)}</Text>
-                </View>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Check Out</Text>
-                  <Text style={styles.detailValue}>{formatTime(selectedRecord.checkOutTime)}</Text>
-                </View>
-                {selectedRecord.method && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Method</Text>
-                    <Text style={styles.detailValue}>{selectedRecord.method}</Text>
-                  </View>
-                )}
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Total Hours</Text>
-                  <Text style={styles.detailValue}>{formatDuration(selectedRecord.totalMinutes)}</Text>
-                </View>
-                {selectedRecord.status === 'manual' && selectedRecord.reason && (
-                  <View style={styles.detailReasonWrap}>
-                    <Text style={styles.detailLabel}>Reason</Text>
-                    <Text style={styles.detailReason}>{selectedRecord.reason}</Text>
-                  </View>
-                )}
-              </>
+              (() => {
+                const display = displayStatus(selectedRecord);
+                return (
+                  <>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Status</Text>
+                      <View style={[styles.statusPill, { backgroundColor: STATUS_COLORS[display] + '33' }]}>
+                        <Text style={[styles.statusPillText, { color: STATUS_COLORS[display] }]}>
+                          {statusLabel(display)}
+                          {selectedRecord.isManual ? ' [Manual]' : ''}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Check In</Text>
+                      <Text style={styles.detailValue}>{formatTime(selectedRecord.checkInAt)}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Check Out</Text>
+                      <Text style={styles.detailValue}>{formatTime(selectedRecord.checkOutAt)}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Method</Text>
+                      <Text style={styles.detailValue}>{selectedRecord.checkInMethod}</Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Total Hours</Text>
+                      <Text style={styles.detailValue}>{formatDuration(totalMinutes(selectedRecord))}</Text>
+                    </View>
+                    {selectedRecord.isManual && selectedRecord.manualReason && (
+                      <View style={styles.detailReasonWrap}>
+                        <Text style={styles.detailLabel}>Reason</Text>
+                        <Text style={styles.detailReason}>{selectedRecord.manualReason}</Text>
+                      </View>
+                    )}
+                  </>
+                );
+              })()
             ) : (
               <Text style={styles.noData}>No attendance record for this day.</Text>
             )}

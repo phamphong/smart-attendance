@@ -23,24 +23,36 @@ interface Device {
   boundAt: string;
 }
 
-interface NotificationChannel {
-  push: boolean;
-  inApp: boolean;
-  email: boolean;
+// Raw shape from /api/notifications/preferences (one row per notification type)
+interface PreferenceRow {
+  id: string;
+  userId: string;
+  notificationType: NotificationType;
+  pushEnabled: boolean;
+  inAppEnabled: boolean;
+  emailEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
-interface NotificationPreferences {
-  checkin_reminder: NotificationChannel;
-  checkout_reminder: NotificationChannel;
-  late_alert: NotificationChannel;
-  leave_status: NotificationChannel;
-  overtime: NotificationChannel;
-  streak_milestone: NotificationChannel;
-  report: NotificationChannel;
-}
+type NotificationType =
+  | 'checkin_reminder'
+  | 'checkout_reminder'
+  | 'late_alert'
+  | 'leave_status'
+  | 'overtime'
+  | 'streak_milestone'
+  | 'report';
 
-type NotificationType = keyof NotificationPreferences;
-type ChannelKey = keyof NotificationChannel;
+type ChannelKey = 'pushEnabled' | 'inAppEnabled' | 'emailEnabled';
+
+const CHANNEL_LABELS: Record<ChannelKey, string> = {
+  pushEnabled: 'Push',
+  inAppEnabled: 'In-App',
+  emailEnabled: 'Email',
+};
+
+const ALL_CHANNELS: ChannelKey[] = ['pushEnabled', 'inAppEnabled', 'emailEnabled'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -94,18 +106,29 @@ export default function ProfileScreen() {
   });
 
   // ── Notification preferences ──────────────────────────────────────────────
-  const { data: prefs, isLoading: prefsLoading } = useQuery<NotificationPreferences>({
+  // BE returns an array (one row per notification type). Look up by type.
+  const { data: prefRows = [], isLoading: prefsLoading } = useQuery<PreferenceRow[]>({
     queryKey: ['notification-preferences'],
-    queryFn: () => api.get<NotificationPreferences>('/api/notifications/preferences'),
+    queryFn: () => api.get<PreferenceRow[]>('/api/notifications/preferences'),
   });
 
+  const prefsByType = React.useMemo(() => {
+    const map = new Map<NotificationType, PreferenceRow>();
+    for (const row of prefRows) map.set(row.notificationType, row);
+    return map;
+  }, [prefRows]);
+
+  // BE accepts PATCH { type, pushEnabled?, inAppEnabled?, emailEnabled? } — one type at a time.
   const prefsMutation = useMutation({
-    mutationFn: (updated: NotificationPreferences) =>
-      api.patch('/api/notifications/preferences', updated),
-    onMutate: async (updated) => {
+    mutationFn: (body: { type: NotificationType } & Partial<Record<ChannelKey, boolean>>) =>
+      api.patch('/api/notifications/preferences', body),
+    onMutate: async (body) => {
       await queryClient.cancelQueries({ queryKey: ['notification-preferences'] });
-      const previous = queryClient.getQueryData<NotificationPreferences>(['notification-preferences']);
-      queryClient.setQueryData(['notification-preferences'], updated);
+      const previous = queryClient.getQueryData<PreferenceRow[]>(['notification-preferences']) ?? [];
+      const next = previous.map((row) =>
+        row.notificationType === body.type ? { ...row, ...body } : row,
+      );
+      queryClient.setQueryData(['notification-preferences'], next);
       return { previous };
     },
     onError: (_err, _vars, context) => {
@@ -113,18 +136,17 @@ export default function ProfileScreen() {
         queryClient.setQueryData(['notification-preferences'], context.previous);
       }
     },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['notification-preferences'] });
+    },
   });
 
   function togglePref(type: NotificationType, channel: ChannelKey) {
-    if (!prefs) return;
-    const updated: NotificationPreferences = {
-      ...prefs,
-      [type]: {
-        ...prefs[type],
-        [channel]: !prefs[type]?.[channel],
-      },
-    };
-    prefsMutation.mutate(updated);
+    const current = prefsByType.get(type);
+    if (!current) return;
+    prefsMutation.mutate({ type, [channel]: !current[channel] } as {
+      type: NotificationType;
+    } & Partial<Record<ChannelKey, boolean>>);
   }
 
   // ── Handlers ──────────────────────────────────────────────────────────────
@@ -196,34 +218,39 @@ export default function ProfileScreen() {
         <View style={styles.card}>
           {prefsLoading ? (
             <ActivityIndicator color="#2563EB" />
-          ) : prefs ? (
+          ) : prefRows.length > 0 ? (
             <>
               {/* Column headers */}
               <View style={styles.prefHeaderRow}>
                 <Text style={[styles.prefCol, styles.prefLabelHeader]} />
-                <Text style={styles.prefChannelHeader}>Push</Text>
-                <Text style={styles.prefChannelHeader}>In-App</Text>
-                <Text style={styles.prefChannelHeader}>Email</Text>
+                {ALL_CHANNELS.map((ch) => (
+                  <Text key={ch} style={styles.prefChannelHeader}>
+                    {CHANNEL_LABELS[ch]}
+                  </Text>
+                ))}
               </View>
 
-              {(Object.keys(NOTIFICATION_LABELS) as NotificationType[]).map((type, idx) => (
-                <View
-                  key={type}
-                  style={[styles.prefRow, idx > 0 && styles.prefRowBorder]}
-                >
-                  <Text style={styles.prefLabel}>{NOTIFICATION_LABELS[type]}</Text>
-                  {(['push', 'inApp', 'email'] as ChannelKey[]).map((ch) => (
-                    <Switch
-                      key={ch}
-                      value={prefs[type]?.[ch]}
-                      onValueChange={() => togglePref(type, ch)}
-                      trackColor={{ true: '#2563EB', false: '#D1D5DB' }}
-                      thumbColor="#FFFFFF"
-                      style={styles.prefSwitch}
-                    />
-                  ))}
-                </View>
-              ))}
+              {(Object.keys(NOTIFICATION_LABELS) as NotificationType[]).map((type, idx) => {
+                const row = prefsByType.get(type);
+                return (
+                  <View
+                    key={type}
+                    style={[styles.prefRow, idx > 0 && styles.prefRowBorder]}
+                  >
+                    <Text style={styles.prefLabel}>{NOTIFICATION_LABELS[type]}</Text>
+                    {ALL_CHANNELS.map((ch) => (
+                      <Switch
+                        key={ch}
+                        value={row?.[ch] ?? false}
+                        onValueChange={() => togglePref(type, ch)}
+                        trackColor={{ true: '#2563EB', false: '#D1D5DB' }}
+                        thumbColor="#FFFFFF"
+                        style={styles.prefSwitch}
+                      />
+                    ))}
+                  </View>
+                );
+              })}
             </>
           ) : (
             <Text style={styles.emptyText}>Unable to load preferences</Text>
