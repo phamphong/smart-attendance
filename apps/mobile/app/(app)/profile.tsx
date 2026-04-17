@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock, LogOut, Smartphone } from 'lucide-react-native';
 import React from 'react';
 import {
   ActivityIndicator,
   Alert,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   TouchableOpacity,
@@ -72,11 +72,6 @@ function formatDate(iso: string): string {
   });
 }
 
-const PLATFORM_ICONS: Record<string, string> = {
-  ios: '🍎',
-  android: '🤖',
-};
-
 const NOTIFICATION_LABELS: Record<NotificationType, string> = {
   checkin_reminder: 'Check-in Reminder',
   checkout_reminder: 'Check-out Reminder',
@@ -90,7 +85,11 @@ const NOTIFICATION_LABELS: Record<NotificationType, string> = {
 // ─── Section Header ───────────────────────────────────────────────────────────
 
 function SectionHeader({ title }: { title: string }) {
-  return <Text style={styles.sectionTitle}>{title}</Text>;
+  return (
+    <Text className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mt-5 mb-2 ml-1">
+      {title}
+    </Text>
+  );
 }
 
 // ─── Profile Screen ───────────────────────────────────────────────────────────
@@ -106,7 +105,6 @@ export default function ProfileScreen() {
   });
 
   // ── Notification preferences ──────────────────────────────────────────────
-  // BE returns an array (one row per notification type). Look up by type.
   const { data: prefRows = [], isLoading: prefsLoading } = useQuery<PreferenceRow[]>({
     queryKey: ['notification-preferences'],
     queryFn: () => api.get<PreferenceRow[]>('/api/notifications/preferences'),
@@ -118,7 +116,6 @@ export default function ProfileScreen() {
     return map;
   }, [prefRows]);
 
-  // BE accepts PATCH { type, pushEnabled?, inAppEnabled?, emailEnabled? } — one type at a time.
   const prefsMutation = useMutation({
     mutationFn: (body: { type: NotificationType } & Partial<Record<ChannelKey, boolean>>) =>
       api.patch('/api/notifications/preferences', body),
@@ -169,22 +166,22 @@ export default function ProfileScreen() {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
 
         {/* ── 1. User Info Card ─────────────────────────────────────── */}
-        <View style={styles.card}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
+        <View className="bg-white rounded-2xl p-5 shadow-sm">
+          <View className="w-20 h-20 rounded-full bg-blue-600 justify-center items-center self-center mb-3.5">
+            <Text className="text-white text-[30px] font-bold">
               {getInitials(user?.name ?? '?')}
             </Text>
           </View>
-          <Text style={styles.name}>{user?.name ?? 'Unknown'}</Text>
-          <Text style={styles.email}>{user?.email ?? ''}</Text>
+          <Text className="text-xl font-bold text-gray-900 text-center mb-1">{user?.name ?? 'Unknown'}</Text>
+          <Text className="text-sm text-gray-500 text-center mb-3">{user?.email ?? ''}</Text>
 
-          <View style={styles.metaRow}>
-            <View style={styles.roleTag}>
-              <Text style={styles.roleText}>
+          <View className="flex-row justify-center gap-2">
+            <View className="bg-blue-50 px-3.5 py-1 rounded-full">
+              <Text className="text-blue-600 text-xs font-semibold">
                 {(user?.role ?? 'employee').replace('_', ' ').toUpperCase()}
               </Text>
             </View>
@@ -193,38 +190,42 @@ export default function ProfileScreen() {
 
         {/* ── 2. Device Info ────────────────────────────────────────── */}
         <SectionHeader title="Device" />
-        <View style={styles.card}>
+        <View className="bg-white rounded-2xl p-5 shadow-sm">
           {deviceLoading ? (
             <ActivityIndicator color="#2563EB" />
           ) : activeDevice ? (
-            <View style={styles.deviceRow}>
-              <Text style={styles.deviceIcon}>
-                {PLATFORM_ICONS[activeDevice.platform] ?? '📱'}
-              </Text>
-              <View style={styles.deviceInfo}>
-                <Text style={styles.deviceName}>{activeDevice.deviceName}</Text>
-                <Text style={styles.deviceMeta}>
+            <View className="flex-row items-center">
+              <View className="mr-3.5">
+                <Smartphone size={28} color="#6B7280" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-[15px] font-semibold text-gray-900 mb-0.5">{activeDevice.deviceName}</Text>
+                <Text className="text-xs text-gray-500">
                   {activeDevice.platform.toUpperCase()} · Bound {formatDate(activeDevice.boundAt)}
                 </Text>
               </View>
             </View>
           ) : (
-            <Text style={styles.emptyText}>No active device bound</Text>
+            <Text className="text-sm text-gray-400 text-center">No active device bound</Text>
           )}
         </View>
 
         {/* ── 3. Notification Settings ──────────────────────────────── */}
         <SectionHeader title="Notification Settings" />
-        <View style={styles.card}>
+        <View className="bg-white rounded-2xl p-5 shadow-sm">
           {prefsLoading ? (
             <ActivityIndicator color="#2563EB" />
           ) : prefRows.length > 0 ? (
             <>
               {/* Column headers */}
-              <View style={styles.prefHeaderRow}>
-                <Text style={[styles.prefCol, styles.prefLabelHeader]} />
+              <View className="flex-row items-center mb-2 pb-2 border-b border-gray-100">
+                <View className="flex-1" style={{ flex: 2 }} />
                 {ALL_CHANNELS.map((ch) => (
-                  <Text key={ch} style={styles.prefChannelHeader}>
+                  <Text
+                    key={ch}
+                    style={{ width: 52, textAlign: 'center' }}
+                    className="text-[11px] font-semibold text-gray-400"
+                  >
                     {CHANNEL_LABELS[ch]}
                   </Text>
                 ))}
@@ -235,9 +236,11 @@ export default function ProfileScreen() {
                 return (
                   <View
                     key={type}
-                    style={[styles.prefRow, idx > 0 && styles.prefRowBorder]}
+                    className={`flex-row items-center py-2.5 ${idx > 0 ? 'border-t border-gray-100' : ''}`}
                   >
-                    <Text style={styles.prefLabel}>{NOTIFICATION_LABELS[type]}</Text>
+                    <Text className="text-sm text-gray-700 font-medium" style={{ flex: 2 }}>
+                      {NOTIFICATION_LABELS[type]}
+                    </Text>
                     {ALL_CHANNELS.map((ch) => (
                       <Switch
                         key={ch}
@@ -245,7 +248,7 @@ export default function ProfileScreen() {
                         onValueChange={() => togglePref(type, ch)}
                         trackColor={{ true: '#2563EB', false: '#D1D5DB' }}
                         thumbColor="#FFFFFF"
-                        style={styles.prefSwitch}
+                        style={{ width: 52 }}
                       />
                     ))}
                   </View>
@@ -253,155 +256,38 @@ export default function ProfileScreen() {
               })}
             </>
           ) : (
-            <Text style={styles.emptyText}>Unable to load preferences</Text>
+            <Text className="text-sm text-gray-400 text-center">Unable to load preferences</Text>
           )}
         </View>
 
         {/* ── 4. Account Actions ────────────────────────────────────── */}
         <SectionHeader title="Account" />
-        <View style={styles.card}>
+        <View className="bg-white rounded-2xl p-5 shadow-sm">
           <TouchableOpacity
-            style={styles.actionRow}
+            className="flex-row items-center py-3"
             onPress={handleChangePassword}
             activeOpacity={0.7}
           >
-            <Text style={styles.actionIcon}>🔒</Text>
-            <Text style={styles.actionText}>Change Password</Text>
-            <Text style={styles.actionChevron}>›</Text>
+            <Lock size={20} color="#6B7280" style={{ marginRight: 12 }} />
+            <Text className="flex-1 text-[15px] font-medium text-gray-900">Change Password</Text>
+            <Text className="text-2xl text-gray-400">›</Text>
           </TouchableOpacity>
 
-          <View style={styles.actionDivider} />
+          <View className="h-px bg-gray-100" />
 
           <TouchableOpacity
-            style={styles.actionRow}
+            className="flex-row items-center py-3"
             onPress={handleLogout}
             activeOpacity={0.7}
           >
-            <Text style={styles.actionIcon}>🚪</Text>
-            <Text style={[styles.actionText, styles.actionTextDanger]}>Sign Out</Text>
-            <Text style={[styles.actionChevron, styles.actionChevronDanger]}>›</Text>
+            <LogOut size={20} color="#DC2626" style={{ marginRight: 12 }} />
+            <Text className="flex-1 text-[15px] font-medium text-red-600">Sign Out</Text>
+            <Text className="text-2xl text-red-600">›</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.bottomSpacer} />
+        <View className="h-4" />
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-  scroll: { padding: 16, paddingBottom: 32 },
-
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#6B7280',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginTop: 20,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-
-  // User card
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#2563EB',
-    justifyContent: 'center',
-    alignItems: 'center',
-    alignSelf: 'center',
-    marginBottom: 14,
-  },
-  avatarText: { color: '#FFFFFF', fontSize: 30, fontWeight: '700' },
-  name: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  email: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  metaRow: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
-  roleTag: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 20,
-  },
-  roleText: { color: '#2563EB', fontSize: 12, fontWeight: '600' },
-
-  // Device card
-  deviceRow: { flexDirection: 'row', alignItems: 'center' },
-  deviceIcon: { fontSize: 28, marginRight: 14 },
-  deviceInfo: { flex: 1 },
-  deviceName: { fontSize: 15, fontWeight: '600', color: '#111827', marginBottom: 2 },
-  deviceMeta: { fontSize: 12, color: '#6B7280' },
-
-  emptyText: { fontSize: 13, color: '#9CA3AF', textAlign: 'center' },
-
-  // Notification preferences
-  prefHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
-  },
-  prefCol: { flex: 1 },
-  prefLabelHeader: { flex: 2 },
-  prefChannelHeader: {
-    width: 52,
-    textAlign: 'center',
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-  },
-  prefRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  prefRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-  },
-  prefLabel: { flex: 2, fontSize: 13, color: '#374151', fontWeight: '500' },
-  prefSwitch: { width: 52 },
-
-  // Action rows
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  actionIcon: { fontSize: 20, marginRight: 12 },
-  actionText: { flex: 1, fontSize: 15, fontWeight: '500', color: '#111827' },
-  actionTextDanger: { color: '#DC2626' },
-  actionChevron: { fontSize: 22, color: '#9CA3AF' },
-  actionChevronDanger: { color: '#DC2626' },
-  actionDivider: { height: 1, backgroundColor: '#F3F4F6' },
-
-  bottomSpacer: { height: 16 },
-});

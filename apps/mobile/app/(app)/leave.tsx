@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -6,7 +7,6 @@ import {
   FlatList,
   Modal,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -85,21 +85,23 @@ function formatDateRange(start: string, end: string): string {
 
 function BalanceCard({ balance, isLoading }: { balance?: LeaveBalance; isLoading: boolean }) {
   return (
-    <View style={styles.balanceCard}>
-      <Text style={styles.sectionTitle}>Leave Balance</Text>
+    <View className="bg-white rounded-2xl p-5 mb-4 shadow-sm">
+      <Text className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-4">
+        Leave Balance
+      </Text>
       {isLoading ? (
         <ActivityIndicator color="#2563EB" style={{ marginVertical: 12 }} />
       ) : (
-        <View style={styles.balanceRow}>
+        <View className="flex-row justify-around">
           {(['annual', 'sick', 'personal'] as (keyof LeaveBalance)[]).map((key) => {
             const entry = balance?.[key];
             const remaining = entry?.remaining ?? 0;
             const total = entry?.total ?? 0;
             return (
-              <View key={key} style={styles.balanceItem}>
-                <Text style={styles.balanceCount}>{remaining}</Text>
-                <Text style={styles.balanceOf}>/ {total}</Text>
-                <Text style={styles.balanceType}>{LEAVE_TYPE_LABELS[key as LeaveType]}</Text>
+              <View key={key} className="items-center">
+                <Text className="text-4xl font-extrabold text-emerald-500">{remaining}</Text>
+                <Text className="text-xs text-gray-400 -mt-0.5">/ {total}</Text>
+                <Text className="text-xs font-semibold text-gray-700 mt-1">{LEAVE_TYPE_LABELS[key as LeaveType]}</Text>
               </View>
             );
           })}
@@ -160,29 +162,29 @@ function CreateLeaveModal({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <View style={styles.modalContainer}>
+      <View className="flex-1 bg-gray-50">
         {/* Header */}
-        <View style={styles.modalHeader}>
-          <TouchableOpacity onPress={handleClose} style={styles.modalCancelWrap}>
-            <Text style={styles.modalCancel}>Cancel</Text>
+        <View className="flex-row items-center justify-between p-4 pt-5 bg-white border-b border-gray-200">
+          <TouchableOpacity onPress={handleClose} style={{ width: 70 }}>
+            <Text className="text-blue-600 text-base">Cancel</Text>
           </TouchableOpacity>
-          <Text style={styles.modalTitle}>Request Leave</Text>
-          <View style={styles.modalCancelWrap} />
+          <Text className="text-[17px] font-bold text-gray-900">Request Leave</Text>
+          <View style={{ width: 70 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.modalForm} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
 
           {/* Leave type picker */}
-          <Text style={styles.fieldLabel}>Leave Type</Text>
-          <View style={styles.typeRow}>
+          <Text className="text-sm font-semibold text-gray-700 mb-2">Leave Type</Text>
+          <View className="flex-row flex-wrap gap-2 mb-[18px]">
             {LEAVE_TYPES.map((t) => (
               <TouchableOpacity
                 key={t}
-                style={[styles.typeChip, type === t && styles.typeChipActive]}
+                className={`px-3.5 py-2 rounded-full border ${type === t ? 'bg-blue-500 border-blue-500' : 'bg-white border-gray-300'}`}
                 onPress={() => setType(t)}
                 activeOpacity={0.75}
               >
-                <Text style={[styles.typeChipText, type === t && styles.typeChipTextActive]}>
+                <Text className={`text-sm font-semibold ${type === t ? 'text-white' : 'text-gray-500'}`}>
                   {LEAVE_TYPE_LABELS[t]}
                 </Text>
               </TouchableOpacity>
@@ -190,10 +192,10 @@ function CreateLeaveModal({
           </View>
 
           {/* Start date */}
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>Start Date (YYYY-MM-DD)</Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">Start Date (YYYY-MM-DD)</Text>
             <TextInput
-              style={styles.input}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
               value={startDate}
               onChangeText={setStartDate}
               placeholder="2026-04-15"
@@ -204,10 +206,10 @@ function CreateLeaveModal({
           </View>
 
           {/* End date */}
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>End Date (YYYY-MM-DD)</Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">End Date (YYYY-MM-DD)</Text>
             <TextInput
-              style={styles.input}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
               value={endDate}
               onChangeText={setEndDate}
               placeholder="2026-04-15"
@@ -218,10 +220,13 @@ function CreateLeaveModal({
           </View>
 
           {/* Reason */}
-          <View style={styles.fieldWrap}>
-            <Text style={styles.fieldLabel}>Reason <Text style={styles.required}>*</Text></Text>
+          <View className="mb-[18px]">
+            <Text className="text-sm font-semibold text-gray-700 mb-2">
+              Reason <Text className="text-red-500">*</Text>
+            </Text>
             <TextInput
-              style={[styles.input, styles.textArea]}
+              className="bg-white border border-gray-300 rounded-[10px] p-3.5 text-[15px] text-gray-900"
+              style={{ height: 100, paddingTop: 12 }}
               value={reason}
               onChangeText={setReason}
               placeholder="Describe the reason for your leave..."
@@ -233,7 +238,7 @@ function CreateLeaveModal({
           </View>
 
           <TouchableOpacity
-            style={[styles.submitBtn, mutation.isPending && styles.submitDisabled]}
+            className={`bg-blue-500 rounded-xl p-4 items-center mt-2 shadow-sm ${mutation.isPending ? 'opacity-60' : ''}`}
             onPress={handleSubmit}
             disabled={mutation.isPending}
             activeOpacity={0.8}
@@ -241,7 +246,7 @@ function CreateLeaveModal({
             {mutation.isPending ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.submitText}>Submit Leave Request</Text>
+              <Text className="text-white text-base font-bold">Submit Leave Request</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -266,11 +271,11 @@ export default function LeaveScreen() {
   });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['bottom']}>
+    <SafeAreaView className="flex-1 bg-gray-100" edges={['bottom']}>
       <FlatList
         data={requests}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
 
         ListHeaderComponent={
           <>
@@ -279,48 +284,54 @@ export default function LeaveScreen() {
 
             {/* Create leave button */}
             <TouchableOpacity
-              style={styles.createBtn}
+              className="bg-blue-500 rounded-xl p-3.5 items-center mb-5 shadow-sm flex-row justify-center gap-2"
               onPress={() => setShowCreate(true)}
               activeOpacity={0.8}
             >
-              <Text style={styles.createBtnText}>+ Request Leave</Text>
+              <Plus size={18} color="#FFFFFF" />
+              <Text className="text-white text-[15px] font-bold">Request Leave</Text>
             </TouchableOpacity>
 
-            <Text style={styles.sectionHeading}>Leave Requests</Text>
+            <Text className="text-sm font-semibold text-gray-500 uppercase tracking-[0.5px] mb-3">
+              Leave Requests
+            </Text>
 
             {requestsLoading && (
-              <View style={styles.center}>
+              <View className="py-5 items-center">
                 <ActivityIndicator color="#2563EB" />
               </View>
             )}
             {isError && (
-              <Text style={styles.errorText}>Failed to load leave requests.</Text>
+              <Text className="text-red-500 text-sm text-center mb-3">Failed to load leave requests.</Text>
             )}
           </>
         }
 
         ListEmptyComponent={
           !requestsLoading && !isError ? (
-            <Text style={styles.empty}>No leave requests yet.</Text>
+            <Text className="text-center text-gray-400 mt-5 text-[15px]">No leave requests yet.</Text>
           ) : null
         }
 
         renderItem={({ item }) => {
           const st = statusStyle(item.status);
           return (
-            <View style={styles.leaveCard}>
-              <View style={styles.leaveCardHeader}>
-                <View style={styles.typeBadge}>
-                  <Text style={styles.typeBadgeText}>{LEAVE_TYPE_LABELS[item.type]}</Text>
+            <View className="bg-white rounded-xl p-4 mb-2.5 shadow-sm">
+              <View className="flex-row justify-between items-center mb-2">
+                <View className="bg-blue-50 px-2.5 py-1 rounded-lg">
+                  <Text className="text-xs font-bold text-blue-500">{LEAVE_TYPE_LABELS[item.type]}</Text>
                 </View>
-                <View style={[styles.statusBadge, { backgroundColor: st.bg }]}>
-                  <Text style={[styles.statusBadgeText, { color: st.color }]}>
+                <View
+                  style={{ backgroundColor: st.bg }}
+                  className="px-2.5 py-1 rounded-xl"
+                >
+                  <Text className="text-xs font-semibold" style={{ color: st.color }}>
                     {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
                   </Text>
                 </View>
               </View>
-              <Text style={styles.leaveDates}>{formatDateRange(item.startDate, item.endDate)}</Text>
-              <Text style={styles.leaveReason} numberOfLines={2}>{item.reason}</Text>
+              <Text className="text-sm text-gray-700 font-medium mb-1">{formatDateRange(item.startDate, item.endDate)}</Text>
+              <Text className="text-sm text-gray-500" numberOfLines={2}>{item.reason}</Text>
             </View>
           );
         }}
@@ -330,163 +341,3 @@ export default function LeaveScreen() {
     </SafeAreaView>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F3F4F6' },
-  list: { padding: 16, paddingBottom: 40 },
-  center: { paddingVertical: 20, alignItems: 'center' },
-  errorText: { color: '#ef4444', fontSize: 14, textAlign: 'center', marginBottom: 12 },
-  empty: { textAlign: 'center', color: '#9CA3AF', marginTop: 20, fontSize: 15 },
-
-  // Balance card
-  balanceCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.07,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  sectionTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#9CA3AF',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 16,
-  },
-  balanceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-  },
-  balanceItem: { alignItems: 'center' },
-  balanceCount: { fontSize: 28, fontWeight: '800', color: '#10b981' },
-  balanceOf: { fontSize: 12, color: '#9CA3AF', marginTop: -2 },
-  balanceType: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 4 },
-
-  // Create button
-  createBtn: {
-    backgroundColor: '#3b82f6',
-    borderRadius: 12,
-    padding: 14,
-    alignItems: 'center',
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  createBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-
-  sectionHeading: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6B7280',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-
-  // Leave card
-  leaveCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  leaveCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  typeBadge: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  typeBadgeText: { fontSize: 12, fontWeight: '700', color: '#3b82f6' },
-  statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  statusBadgeText: { fontSize: 12, fontWeight: '600' },
-  leaveDates: { fontSize: 13, color: '#374151', fontWeight: '500', marginBottom: 4 },
-  leaveReason: { fontSize: 13, color: '#6B7280' },
-
-  // Modal
-  modalContainer: { flex: 1, backgroundColor: '#F9FAFB' },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 16,
-    paddingTop: 20,
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
-  },
-  modalCancelWrap: { width: 70 },
-  modalCancel: { color: '#2563EB', fontSize: 16 },
-  modalTitle: { fontSize: 17, fontWeight: '700', color: '#111827' },
-  modalForm: { padding: 20, paddingBottom: 40 },
-
-  fieldWrap: { marginBottom: 18 },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 8 },
-  required: { color: '#EF4444' },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 15,
-    color: '#111827',
-  },
-  textArea: { height: 100, paddingTop: 12 },
-
-  typeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 18,
-  },
-  typeChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
-  },
-  typeChipActive: {
-    backgroundColor: '#3b82f6',
-    borderColor: '#3b82f6',
-  },
-  typeChipText: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
-  typeChipTextActive: { color: '#FFFFFF' },
-
-  submitBtn: {
-    backgroundColor: '#3b82f6',
-    borderRadius: 12,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  submitDisabled: { opacity: 0.6 },
-  submitText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-});
