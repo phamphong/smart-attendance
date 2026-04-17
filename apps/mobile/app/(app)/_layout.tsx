@@ -1,5 +1,5 @@
-import { Tabs } from 'expo-router';
 import React from 'react';
+import { Tabs } from 'expo-router';
 import { Text } from 'react-native';
 
 function TabIcon({ label }: { label: string }) {
