@@ -18,6 +18,7 @@ import {
 import { Plus, Pencil, Trash2, Wifi, WifiOff } from 'lucide-react';
 
 interface WifiConfig {
+  id?: string;   // present for existing configs loaded from BE
   ssid: string;
   bssid?: string;
 }
@@ -140,7 +141,11 @@ export function BranchesPage() {
 
   const addWifi = () => {
     if (!newWifi.ssid) return;
-    setWifiConfigs((prev) => [...prev, { ssid: newWifi.ssid, bssid: newWifi.bssid || undefined }]);
+    // New entries have no id — BE assigns one on insert.
+    setWifiConfigs((prev) => [
+      ...prev,
+      { ssid: newWifi.ssid, bssid: newWifi.bssid || undefined },
+    ]);
     setNewWifi({ ssid: '', bssid: '' });
   };
 

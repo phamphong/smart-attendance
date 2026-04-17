@@ -17,26 +17,43 @@ import { useLocationCheck } from '@/hooks/useLocationCheck';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type AttendanceStatusType = 'on_time' | 'late' | 'not_checked_in';
+type AttendanceStatusType = 'on_time' | 'late' | 'early_leave' | 'absent';
+type DisplayStatus = AttendanceStatusType | 'not_checked_in';
 
+// Raw shape returned by /api/attendance/today (a row from attendance_records, or null)
 interface TodayAttendance {
-  checkedIn: boolean;
-  checkInTime: string | null;
-  checkOutTime: string | null;
-  totalMinutes: number | null;
+  id: string;
+  userId: string;
+  branchId: string;
+  checkInAt: string;
+  checkOutAt: string | null;
+  checkInMethod: 'wifi' | 'gps';
+  checkOutMethod: 'wifi' | 'gps' | null;
   status: AttendanceStatusType;
-  branchId?: string;
-  scheduledStart?: string; // e.g. "09:00"
-  scheduledEnd?: string;   // e.g. "18:00"
+  isManual: boolean;
+  manualReason: string | null;
 }
 
 interface CheckInPayload {
-  branchId?: string;
+  branchId: string;
   method: 'wifi' | 'gps';
   deviceFingerprint: string;
   wifiSsid?: string;
   latitude?: number;
   longitude?: number;
+}
+
+function totalMinutes(r: TodayAttendance | null | undefined): number | null {
+  if (!r?.checkOutAt) return null;
+  return Math.round(
+    (new Date(r.checkOutAt).getTime() - new Date(r.checkInAt).getTime()) /
+      60000,
+  );
+}
+
+function displayStatus(r: TodayAttendance | null | undefined): DisplayStatus {
+  if (!r) return 'not_checked_in';
+  return r.status;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -60,11 +77,13 @@ function formatDuration(minutes: number | null): string {
   return `${h}h ${m}m`;
 }
 
-function statusLabel(status: AttendanceStatusType): string {
+function statusLabel(status: DisplayStatus): string {
   switch (status) {
-    case 'on_time': return 'On Time';
-    case 'late':    return 'Late';
-    default:        return 'Not Checked In';
+    case 'on_time':         return 'On Time';
+    case 'late':            return 'Late';
+    case 'early_leave':     return 'Early Leave';
+    case 'absent':          return 'Absent';
+    case 'not_checked_in':  return 'Not Checked In';
   }
 }
 
@@ -96,14 +115,20 @@ export default function HomeScreen() {
     data: today,
     isLoading,
     refetch,
-  } = useQuery<TodayAttendance>({
+  } = useQuery<TodayAttendance | null>({
     queryKey: ['attendance-today'],
-    queryFn: () => api.get<TodayAttendance>('/api/attendance/today'),
+    queryFn: () => api.get<TodayAttendance | null>('/api/attendance/today'),
   });
+
+  const checkedIn = !!today;
+  const branchIdForCheckIn =
+    today?.branchId ??
+    (user as unknown as { branchId?: string | null })?.branchId ??
+    undefined;
 
   // ── Location check on mount (only if not yet checked in) ─────────────────
   useEffect(() => {
-    if (today?.checkedIn) return;
+    if (checkedIn) return;
     (async () => {
       try {
         // Prefer WiFi check first
@@ -134,7 +159,7 @@ export default function HomeScreen() {
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today?.checkedIn]);
+  }, [checkedIn]);
 
   // ── Check-in mutation ─────────────────────────────────────────────────────
   const checkInMutation = useMutation({
@@ -184,9 +209,13 @@ export default function HomeScreen() {
   }
 
   async function handleCheckIn() {
+    if (!branchIdForCheckIn) {
+      Alert.alert('Error', 'You are not assigned to a branch yet. Contact admin.');
+      return;
+    }
     const locPayload = await buildLocationPayload();
     checkInMutation.mutate({
-      branchId: today?.branchId,
+      branchId: branchIdForCheckIn,
       deviceFingerprint: getDeviceFingerprint(),
       ...locPayload,
     });
@@ -202,11 +231,11 @@ export default function HomeScreen() {
 
   // ── Derived state ─────────────────────────────────────────────────────────
   const isActionLoading = checkInMutation.isPending || checkOutMutation.isPending;
-  const checkedIn = today?.checkedIn ?? false;
-  const checkedOut = Boolean(today?.checkOutTime);
+  const checkedOut = Boolean(today?.checkOutAt);
   const notCheckedIn = !checkedIn;
   const showCheckIn = notCheckedIn;
   const showCheckOut = checkedIn && !checkedOut;
+  const status = displayStatus(today);
 
   // ── Date string ───────────────────────────────────────────────────────────
   const dateStr = new Date().toLocaleDateString('en-US', {
@@ -218,9 +247,9 @@ export default function HomeScreen() {
 
   // ── Status badge style ────────────────────────────────────────────────────
   const badgeStyle =
-    today?.status === 'on_time'
+    status === 'on_time'
       ? styles.badgeOnTime
-      : today?.status === 'late'
+      : status === 'late'
       ? styles.badgeLate
       : styles.badgeNotIn;
 
@@ -244,25 +273,23 @@ export default function HomeScreen() {
               <Text style={styles.cardTitle}>Today's Status</Text>
 
               <View style={[styles.statusBadge, badgeStyle]}>
-                <Text style={styles.statusBadgeText}>
-                  {statusLabel(today?.status ?? 'not_checked_in')}
-                </Text>
+                <Text style={styles.statusBadgeText}>{statusLabel(status)}</Text>
               </View>
 
               <View style={styles.timeRow}>
                 <View style={styles.timeItem}>
                   <Text style={styles.timeLabel}>Check In</Text>
-                  <Text style={styles.timeValue}>{formatTime(today?.checkInTime ?? null)}</Text>
+                  <Text style={styles.timeValue}>{formatTime(today?.checkInAt ?? null)}</Text>
                 </View>
                 <View style={styles.timeDivider} />
                 <View style={styles.timeItem}>
                   <Text style={styles.timeLabel}>Check Out</Text>
-                  <Text style={styles.timeValue}>{formatTime(today?.checkOutTime ?? null)}</Text>
+                  <Text style={styles.timeValue}>{formatTime(today?.checkOutAt ?? null)}</Text>
                 </View>
                 <View style={styles.timeDivider} />
                 <View style={styles.timeItem}>
                   <Text style={styles.timeLabel}>Total</Text>
-                  <Text style={styles.timeValue}>{formatDuration(today?.totalMinutes ?? null)}</Text>
+                  <Text style={styles.timeValue}>{formatDuration(totalMinutes(today))}</Text>
                 </View>
               </View>
             </>
@@ -320,27 +347,6 @@ export default function HomeScreen() {
               </Text>
             )}
           </TouchableOpacity>
-        )}
-
-        {/* ── Work Schedule ─────────────────────────────────────────── */}
-        {(today?.scheduledStart || today?.scheduledEnd) && (
-          <View style={styles.scheduleCard}>
-            <Text style={styles.scheduleTitle}>Today's Schedule</Text>
-            <View style={styles.scheduleRow}>
-              {today?.scheduledStart ? (
-                <View style={styles.scheduleItem}>
-                  <Text style={styles.scheduleLabel}>Start</Text>
-                  <Text style={styles.scheduleValue}>{today.scheduledStart}</Text>
-                </View>
-              ) : null}
-              {today?.scheduledEnd ? (
-                <View style={styles.scheduleItem}>
-                  <Text style={styles.scheduleLabel}>End</Text>
-                  <Text style={styles.scheduleValue}>{today.scheduledEnd}</Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
         )}
 
         {/* ── Anti-fraud location indicator ─────────────────────────── */}

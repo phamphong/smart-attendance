@@ -36,6 +36,7 @@ vi.mock('drizzle-orm', () => ({
   and: vi.fn((...conditions: unknown[]) => ({ conditions, type: 'and' })),
   desc: vi.fn((field: unknown) => ({ field, type: 'desc' })),
   lt: vi.fn((field: unknown, value: unknown) => ({ field, value, type: 'lt' })),
+  inArray: vi.fn((field: unknown, values: unknown) => ({ field, values, type: 'inArray' })),
 }));
 
 import { BranchesService } from './branches.service';
@@ -114,16 +115,20 @@ function buildDbMock(options: {
     insertWifiReturns,
   } = options;
 
-  // select chain: db.select().from().where().limit() → array
-  // or db.select().from().where().orderBy().limit()
-  const limitFn = vi.fn().mockImplementation(() =>
-    Promise.resolve(existingBranch ? [existingBranch] : []),
-  );
+  // Branch row flows through `.limit()` / `.orderBy().limit()`.
+  // Wifi hydration flows through `.where(...)` awaited directly (no limit),
+  // or `.from(branchWifiConfigs).where(inArray(...))` (findAll path).
+  // A thenable is returned from .where() that:
+  //   - resolves to existingWifi when awaited directly
+  //   - exposes .limit() that returns the branches-row promise
+  const branchRows = existingBranch ? [existingBranch] : [];
+  const limitFn = vi.fn().mockImplementation(() => Promise.resolve(branchRows));
   const orderByFn = vi.fn().mockReturnValue({ limit: limitFn });
-  const whereFnForSelect = vi.fn().mockReturnValue({
-    limit: limitFn,
-    orderBy: orderByFn,
-  });
+  const whereThenable = () => {
+    const p = Promise.resolve(existingWifi);
+    return Object.assign(p, { limit: limitFn, orderBy: orderByFn });
+  };
+  const whereFnForSelect = vi.fn().mockImplementation(() => whereThenable());
   const dynamicOrderByFn = vi.fn().mockReturnValue({ limit: limitFn });
   const dynamicWhereFn = vi.fn().mockReturnValue({ orderBy: dynamicOrderByFn });
   const dynamicFn = vi.fn().mockReturnValue({
@@ -269,7 +274,7 @@ describe('BranchesService', () => {
       const service = new BranchesService(db as never);
       const result = await service.findById('branch-1');
 
-      expect(result).toEqual(branch);
+      expect(result).toEqual({ ...branch, wifiConfigs: [] });
     });
 
     it('should throw NotFoundException when branch does not exist', async () => {
@@ -285,15 +290,16 @@ describe('BranchesService', () => {
 
   describe('update', () => {
     it('should update an existing branch and return the updated record', async () => {
-      const existing = makeBranch({ id: 'branch-1' });
-      const updated = makeBranch({ id: 'branch-1', name: 'New Name' });
-      const db = buildDbMock({ existingBranch: existing, updateBranchReturns: updated });
+      // After update, the service re-reads via findById which returns the
+      // existing row + hydrated wifiConfigs (our mock's "branch row" source).
+      const existing = makeBranch({ id: 'branch-1', name: 'New Name' });
+      const db = buildDbMock({ existingBranch: existing, updateBranchReturns: existing });
 
       const service = new BranchesService(db as never);
       const result = await service.update('branch-1', { name: 'New Name' });
 
       expect(db.update).toHaveBeenCalled();
-      expect(result).toEqual(updated);
+      expect(result).toEqual({ ...existing, wifiConfigs: [] });
     });
 
     it('should throw NotFoundException when updating a non-existent branch', async () => {
