@@ -78,6 +78,10 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      // better-auth requires an Origin header for CSRF checks. React Native's
+      // fetch doesn't add one automatically for non-browser requests, so we
+      // send the app's custom scheme — matched against trustedOrigins.
+      Origin: 'smart-attendance://',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options?.headers,
     },
@@ -102,6 +106,10 @@ export async function apiFetchWithResponse<T>(
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      // better-auth requires an Origin header for CSRF checks. React Native's
+      // fetch doesn't add one automatically for non-browser requests, so we
+      // send the app's custom scheme — matched against trustedOrigins.
+      Origin: 'smart-attendance://',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options?.headers,
     },

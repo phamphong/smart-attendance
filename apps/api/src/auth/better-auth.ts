@@ -20,7 +20,12 @@ function trustedOriginsCallback(request?: Request): string[] {
     'http://localhost:8081',
     'http://localhost:8082',
     'http://localhost:19006',
+    // Mobile: custom URI scheme (native) + Expo Go dev schemes
     'smart-attendance://',
+    'smart-attendance://*',
+    'exp://',
+    'exp://*',
+    'exp://**',
   ];
   const fromEnv = process.env.BETTER_AUTH_TRUSTED_ORIGINS
     ? process.env.BETTER_AUTH_TRUSTED_ORIGINS.split(',')

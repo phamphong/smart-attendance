@@ -121,7 +121,7 @@ export default function ProfileScreen() {
       ...prefs,
       [type]: {
         ...prefs[type],
-        [channel]: !prefs[type][channel],
+        [channel]: !prefs[type]?.[channel],
       },
     };
     prefsMutation.mutate(updated);
@@ -215,7 +215,7 @@ export default function ProfileScreen() {
                   {(['push', 'inApp', 'email'] as ChannelKey[]).map((ch) => (
                     <Switch
                       key={ch}
-                      value={prefs[type][ch]}
+                      value={prefs[type]?.[ch]}
                       onValueChange={() => togglePref(type, ch)}
                       trackColor={{ true: '#2563EB', false: '#D1D5DB' }}
                       thumbColor="#FFFFFF"
